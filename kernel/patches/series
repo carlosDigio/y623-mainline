@@ -13,3 +13,4 @@
 0013-ASoC-sunxi-add-V831-codec.patch
 0014-ARM-dts-sunxi-add-V831-and-Yi-Y623.patch
 0015-ARM-configs-add-y623_min_defconfig.patch
+0016-ARM-configs-y623-enable-WireGuard.patch

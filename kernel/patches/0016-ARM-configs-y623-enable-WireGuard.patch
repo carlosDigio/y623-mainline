@@ -1,0 +1,18 @@
+Subject: [PATCH] ARM: configs: y623: enable WireGuard
+
+Built in: it selects the UDP tunnel and crypto library code it needs.
+
+---
+ arch/arm/configs/y623_min_defconfig | 1 +
+ 1 file changed, 1 insertion(+)
+
+--- a/arch/arm/configs/y623_min_defconfig
++++ b/arch/arm/configs/y623_min_defconfig
+@@ -47,6 +47,7 @@
+ CONFIG_MTD_SPI_NOR=y
+ CONFIG_SUN8I_NPU=m
+ CONFIG_NETDEVICES=y
++CONFIG_WIREGUARD=y
+ # CONFIG_ETHERNET is not set
+ CONFIG_MICREL_PHY=y
+ CONFIG_REALTEK_PHY=y

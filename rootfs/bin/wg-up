@@ -1,0 +1,71 @@
+#!/bin/sh
+# Bring up wg0 from /etc/wireguard/wg0.conf (wg-quick syntax, one [Peer]) and
+# keep it reachable: the camera dials out, so it works behind CGNAT.
+# Started by wifi-up after DHCP; does nothing without a config file.
+# Status: "wg show" over ssh, log in /tmp/wg.log (never contains keys).
+B=/bin/busybox
+CONF=/etc/wireguard/wg0.conf
+RUN=/tmp/wg0.setconf
+log() { echo "[wg-up $($B cut -d' ' -f1 /proc/uptime)] $*"; }
+# value(s) of a key, without spaces, comments and CRs
+get() { $B sed -n "s/\r//g; s/#.*//; s/[[:space:]]//g; s/^$1=//p" $CONF; }
+
+[ -f $CONF ] || { log "no $CONF, WireGuard off"; exit 0; }
+[ "$($B grep -c '^[[:space:]]*\[Peer\]' $CONF)" = 1 ] || { log "need exactly one [Peer]"; exit 1; }
+
+endpoint=$(get Endpoint)
+peer=$(get PublicKey)
+mtu=$(get MTU)
+# the kernel has no IPv6: use only the IPv4 entries
+addrs=$(get Address | $B tr ',' '\n' | $B grep -v :)
+allowed=$(get AllowedIPs | $B tr ',' '\n' | $B grep -v :)
+[ -n "$endpoint" ] && [ -n "$peer" ] && [ -n "$addrs" ] && [ -n "$allowed" ] ||
+    { log "Endpoint, PublicKey, Address and AllowedIPs are required"; exit 1; }
+case " $(echo $allowed) " in
+    *"/0 "*) log "AllowedIPs /0 is not supported: list only the home networks"; exit 1 ;;
+esac
+
+# The endpoint is set separately below: "wg setconf" fails as a whole when the
+# name does not resolve yet (LTE router still connecting).
+keepalive=$(get PersistentKeepalive)
+( umask 077
+  {
+    echo "[Interface]"
+    echo "PrivateKey=$(get PrivateKey)"
+    echo "[Peer]"
+    echo "PublicKey=$peer"
+    psk=$(get PresharedKey); [ -n "$psk" ] && echo "PresharedKey=$psk"
+    echo "AllowedIPs=$(echo $allowed | $B tr ' ' ',')"
+    echo "PersistentKeepalive=${keepalive:-25}"
+  } > $RUN )
+
+$B ip link add wg0 type wireguard || { log "cannot create wg0"; exit 1; }
+/bin/wg setconf wg0 $RUN; rc=$?
+$B rm -f $RUN
+[ $rc = 0 ] || { log "wg setconf failed"; $B ip link del wg0; exit 1; }
+for a in $addrs; do $B ip addr add "$a" dev wg0; done
+$B ip link set wg0 mtu "${mtu:-1280}" up
+for n in $allowed; do
+    $B ip route add "$n" dev wg0 2>/dev/null || log "route $n not added (already there?)"
+done
+log "wg0 up: $(echo $addrs)"
+
+# (Re)resolve the endpoint whenever there is no recent handshake: first boot,
+# or the home address behind the DDNS name has changed. Handshakes sent before
+# ntpd has set the clock may be rejected by the server (replay protection);
+# the kernel keeps retrying, so that fixes itself.
+export WG_ENDPOINT_RESOLUTION_RETRIES=1
+was=""
+while :; do
+    last=$(/bin/wg show wg0 latest-handshakes | $B cut -f2)
+    age=$(( $($B date +%s) - ${last:-0} ))
+    if [ "${last:-0}" -gt 0 ] && [ $age -lt 180 ]; then
+        now=connected
+    else
+        now=waiting
+        /bin/wg set wg0 peer "$peer" endpoint "$endpoint" 2>/dev/null || now="cannot resolve endpoint"
+    fi
+    [ "$now" = "$was" ] || log "$now"
+    was=$now
+    $B sleep 30
+done

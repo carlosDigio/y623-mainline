@@ -108,8 +108,21 @@ rec {
     '';
   });
 
+  wireguard-tools = pkgs.stdenv.mkDerivation (common // {
+    pname = "wireguard-tools"; version = "1.0.20260223";
+    src = sources.wireguardTools;
+    buildPhase = ''
+      export ZIG_GLOBAL_CACHE_DIR=$TMPDIR/zig
+      make -C src -j$NIX_BUILD_CORES CC=${CC} PLATFORM=linux LDFLAGS=-static wg
+    '';
+    installPhase = ''
+      ${T}-strip -o wg.s src/wg
+      install -D wg.s $out/bin/wg
+    '';
+  });
+
   userspace = pkgs.symlinkJoin {
     name = "y623-userspace";
-    paths = [ camrtsp onvifd persond tools busybox wpa_supplicant dropbear ];
+    paths = [ camrtsp onvifd persond tools busybox wpa_supplicant dropbear wireguard-tools ];
   };
 }

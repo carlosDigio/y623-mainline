@@ -2,6 +2,7 @@
 /secrets/
 *.key
 wpa_supplicant.conf
+wg0.conf
 authorized_keys
 # build output
 /out/

@@ -10,13 +10,13 @@ pkgs.runCommand "y623-initramfs" { nativeBuildInputs = [ pkgs.cpio pkgs.gzip ]; 
   mkdir -p $r
   cp -r ${src}/rootfs/. $r/
   chmod -R u+w $r
-  rm -f $r/etc/wpa_supplicant.conf.example
+  rm -f $r/etc/wpa_supplicant.conf.example $r/etc/wg0.conf.example
   mkdir -p $r/{dev,proc,sys,tmp,mnt,lib/modules,etc/dropbear,var/run,usr/share/udhcpc}
   mkdir -m700 -p $r/root/.ssh
 
   for b in ${u.busybox}/bin/busybox ${u.camrtsp}/bin/camrtsp ${u.onvifd}/bin/onvifd \
            ${u.persond}/bin/persond ${u.tools}/bin/* ${u.wpa_supplicant}/bin/wpa_supplicant \
-           ${u.dropbear}/bin/dropbear; do
+           ${u.dropbear}/bin/dropbear ${u.wireguard-tools}/bin/wg; do
     install -m755 $b $r/bin/
   done
   # every busybox applet as /bin/<name> (that is what the scripts call)

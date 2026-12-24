@@ -61,6 +61,7 @@ git-ignored directory and adds them to the initramfs outside the store.
 - `wpa_supplicant.conf` (see `rootfs/etc/wpa_supplicant.conf.example`)
 - `authorized_keys`
 - `dropbear_ed25519_host_key` (generated on first use if missing)
+- `wg0.conf` (optional WireGuard tunnel, see `docs/wireguard.md`)
 
 The card image puts U-Boot at 8 KiB and one 32 MiB FAT16 partition at 1 MiB
 holding zImage, initramfs.uImage, the DTB, 8189fs.ko and yolov5n.nnp. All

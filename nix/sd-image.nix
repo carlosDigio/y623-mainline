@@ -5,7 +5,8 @@
 #   nix run .#sd-image -- --files SECRETS_DIR OUT_DIR  only the FAT files
 #
 # SECRETS_DIR: wpa_supplicant.conf, authorized_keys and
-# dropbear_ed25519_host_key (generated there on first use if missing).
+# dropbear_ed25519_host_key (generated there on first use if missing);
+# optional wg0.conf (WireGuard tunnel, see rootfs/etc/wg0.conf.example).
 { pkgs, kernel, initramfs, model, uboot }:
 pkgs.writeShellApplication {
   name = "y623-sd-image";
@@ -33,6 +34,9 @@ pkgs.writeShellApplication {
     install -m600 "$sec/wpa_supplicant.conf" "$tmp/root/etc/wpa_supplicant.conf"
     install -m600 "$sec/dropbear_ed25519_host_key" "$tmp/root/etc/dropbear/dropbear_ed25519_host_key"
     install -m600 "$sec/authorized_keys" "$tmp/root/root/.ssh/authorized_keys"
+    if [ -f "$sec/wg0.conf" ]; then
+      install -D -m600 "$sec/wg0.conf" "$tmp/root/etc/wireguard/wg0.conf"
+    fi
     (cd "$tmp/root" && find . | LC_ALL=C sort | cpio -o -H newc --owner 0:0 --quiet) | gzip -9n > "$tmp/initramfs.cpio.gz"
 
     boot=$tmp/boot; mkdir "$boot"

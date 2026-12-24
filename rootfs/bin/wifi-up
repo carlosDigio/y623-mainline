@@ -60,6 +60,7 @@ if [ -e /sys/class/net/wlan0 ]; then
     for n in $($B cat /tmp/ntp.servers 2>/dev/null) pool.ntp.org; do ntp="$ntp -p $n"; done
     $B ntpd $ntp
     log "ntpd started ($ntp)"
+    /bin/wg-up > /tmp/wg.log 2>&1 &
     /bin/ledblink 237 5 100
 else
     log "no wlan0"

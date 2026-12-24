@@ -74,6 +74,11 @@ in
     hash = "sha256-AJ6JvTPhd+Y4xnIIVqbJiU1rkmRmojoZX3pwKV0qrxA=";
   };
 
+  wireguardTools = fetchurl {
+    url = "https://git.zx2c4.com/wireguard-tools/snapshot/wireguard-tools-1.0.20260223.tar.xz";
+    sha256 = hexToSri "af459827b80bfd31b83b08077f4b5843acb7d18ad9a33a2ef532d3090f291fbf";
+  };
+
   tinyalsa = fetchFromGitHub {
     owner = "tinyalsa"; repo = "tinyalsa";
     rev = "a7cd26a17fe2add2ff38d2f281ed0b919187a068";

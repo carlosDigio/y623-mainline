@@ -7,6 +7,7 @@ rtl8189fs       git      https://github.com/jwrdegoede/rtl8189ES_linux          
 busybox         tarball  https://busybox.net/downloads/busybox-1.37.0.tar.bz2          1.37.0                                     3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4
 wpa_supplicant  tarball  https://w1.fi/releases/wpa_supplicant-2.11.tar.gz             2.11                                       912ea06f74e30a8e36fbb68064d6cdff218d8d591db0fc5d75dee6c81ac7fc0a
 dropbear        git      https://github.com/mkj/dropbear                               28216cd9af822732a1549b78621c2ea9a76a0fe5  + configs/dropbear-localoptions.h
+wireguard-tools tarball  https://git.zx2c4.com/wireguard-tools/snapshot/wireguard-tools-1.0.20260223.tar.xz 1.0.20260223 af459827b80bfd31b83b08077f4b5843acb7d18ad9a33a2ef532d3090f291fbf
 tinyalsa        git      https://github.com/tinyalsa/tinyalsa                          a7cd26a17fe2add2ff38d2f281ed0b919187a068  unmodified
 nvdla-sw        git      https://github.com/nvdla/sw                                   79538ba1b52b040a4a4645f630e457fa01839e90  kmd/firmware/* + kmd/include/nvdla_interface.h, unmodified (BSD-3)
 yolov5n.onnx    file     https://github.com/ultralytics/yolov5/releases/download/v7.0/yolov5n.onnx v7.0                         04f0e55c26f58d17145b36045780fe1250d5bd2187543e11568e5141d05b3262 (AGPL-3.0)

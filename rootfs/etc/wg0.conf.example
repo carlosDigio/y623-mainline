@@ -1,0 +1,14 @@
+# Copy to secrets/wg0.conf (git-ignored). Optional: without it WireGuard is off.
+# Exactly one [Peer]; IPv4 only; AllowedIPs may not be 0.0.0.0/0.
+[Interface]
+PrivateKey = <camera private key>
+Address = 10.13.13.10/32
+MTU = 1280
+
+[Peer]
+PublicKey = <server public key>
+# PresharedKey = <optional>
+Endpoint = example.duckdns.org:51820
+# networks reached through the tunnel (server, Home Assistant)
+AllowedIPs = 10.13.13.0/24
+PersistentKeepalive = 25
