@@ -82,6 +82,10 @@ The resulting `.nnp` is AGPL-3.0, like the weights.
 
 ## Boot image and SD card
 
+For manual builds, run `python3 tools/wifi_config.py secrets/wpa_supplicant.conf > initramfs/etc/wpa_supplicant.conf`
+under umask 077. The minimal supplicant requires a raw PSK and no control
+interface. Treat the result like the password. The Nix image tool does this automatically.
+
     # rootfs/ + binaries in bin/ + modules in lib/modules/ + secrets:
     #   etc/wpa_supplicant.conf, etc/dropbear/dropbear_ed25519_host_key, root/.ssh/authorized_keys
     # + busybox applet links

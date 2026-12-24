@@ -1,6 +1,6 @@
 # Copy to secrets/wpa_supplicant.conf (git-ignored); the build adds it to the
 # initramfs as /etc/wpa_supplicant.conf. WPA2-PSK only.
-ctrl_interface=/var/run/wpa_supplicant
+# The image builder converts the passphrase to a raw PSK before boot.
 network={
 	ssid="your-network"
 	psk="your-passphrase"

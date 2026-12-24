@@ -31,7 +31,7 @@ pkgs.writeShellApplication {
     mkdir "$tmp/root"
     (cd "$tmp/root" && zcat ${initramfs}/initramfs.cpio.gz | cpio -idm --quiet --no-absolute-filenames)
     chmod -R u+w "$tmp/root"
-    install -m600 "$sec/wpa_supplicant.conf" "$tmp/root/etc/wpa_supplicant.conf"
+    ${pkgs.python3}/bin/python3 ${../tools/wifi_config.py} "$sec/wpa_supplicant.conf" > "$tmp/root/etc/wpa_supplicant.conf"
     install -m600 "$sec/dropbear_ed25519_host_key" "$tmp/root/etc/dropbear/dropbear_ed25519_host_key"
     install -m600 "$sec/authorized_keys" "$tmp/root/root/.ssh/authorized_keys"
     if [ -f "$sec/wg0.conf" ]; then
