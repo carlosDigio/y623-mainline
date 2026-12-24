@@ -182,10 +182,10 @@ static void env_begin_action(const char *action)
 /* ----------------------------------------------------------------- events */
 
 /*
- * Person/cat detection (persond -> /tmp/person.state) as ONVIF events, PullPoint
+ * Person detection (persond -> /tmp/person.state) as ONVIF events, PullPoint
  * only: tns1:RuleEngine/CellMotionDetector/Motion (IsMotion), one message per
- * rule (Rule = PersonDetector, CatDetector), and tns1:VideoSource/MotionAlarm
- * (State), true while either is seen.
+ * rule (Rule = PersonDetector), and tns1:VideoSource/MotionAlarm
+ * (State), true while a person is seen.
  * A new subscription (and SetSynchronizationPoint) first gets the current state
  * as "Initialized"; changes are "Changed". PullMessages waits (long poll) until
  * the state changes or its Timeout (capped at 20 s) runs out.
@@ -203,7 +203,7 @@ struct sub {
 };
 static struct sub subs[MAXSUBS];
 static unsigned sub_next = 1;
-static int ev_state;			/* bit 0 person, bit 1 cat */
+static int ev_state;			/* person present */
 static unsigned ev_seq = 1;		/* bumped on every change */
 static time_t ev_time;			/* UTC of the last change */
 
@@ -219,14 +219,12 @@ static void ev_poll(void)
 		while (fgets(buf, sizeof(buf), f)) {
 			if (!strncmp(buf, "person=", 7) && atoi(buf + 7))
 				st |= 1;
-			if (!strncmp(buf, "cat=", 4) && atoi(buf + 4))
-				st |= 2;
 		}
 		fclose(f);
 	}
 	if (st != ev_state || !ev_time) {
 		if (ev_time)
-			LOG("event: person %s, cat %s", st & 1 ? "yes" : "no", st & 2 ? "yes" : "no");
+			LOG("event: person %s", st ? "yes" : "no");
 		ev_state = st;
 		ev_seq++;
 		ev_time = time(NULL);
@@ -269,17 +267,15 @@ static void ev_message(const char *op)
 {
 	char t[32];
 	utc_str(ev_time, t, sizeof(t));
-	static const char *rules[2] = { "PersonDetector", "CatDetector" };
-	for (int r = 0; r < 2; r++)
-		ap("<wsnt:NotificationMessage><wsnt:Topic Dialect=\"http://www.onvif.org/ver10/tev/topicExpression/ConcreteSet\">"
+	ap("<wsnt:NotificationMessage><wsnt:Topic Dialect=\"http://www.onvif.org/ver10/tev/topicExpression/ConcreteSet\">"
 		   "tns1:RuleEngine/CellMotionDetector/Motion</wsnt:Topic><wsnt:Message>"
 		   "<tt:Message UtcTime=\"%s\" PropertyOperation=\"%s\"><tt:Source>"
 		   "<tt:SimpleItem Name=\"VideoSourceConfigurationToken\" Value=\"vsc0\"/>"
 		   "<tt:SimpleItem Name=\"VideoAnalyticsConfigurationToken\" Value=\"va0\"/>"
 		   "<tt:SimpleItem Name=\"Rule\" Value=\"%s\"/></tt:Source>"
 		   "<tt:Data><tt:SimpleItem Name=\"IsMotion\" Value=\"%s\"/></tt:Data></tt:Message>"
-		   "</wsnt:Message></wsnt:NotificationMessage>", t, op, rules[r],
-		   ev_state & (1 << r) ? "true" : "false");
+		   "</wsnt:Message></wsnt:NotificationMessage>", t, op, "PersonDetector",
+		   ev_state ? "true" : "false");
 	const char *v = ev_state ? "true" : "false";
 	ap("<wsnt:NotificationMessage><wsnt:Topic Dialect=\"http://www.onvif.org/ver10/tev/topicExpression/ConcreteSet\">"
 	   "tns1:VideoSource/MotionAlarm</wsnt:Topic><wsnt:Message>"
@@ -895,7 +891,7 @@ static void conn_read(struct conn *c)
 		http_reply(c, code, "application/soap+xml; charset=utf-8");
 	} else if (!strncmp(c->rx, "GET ", 4)) {
 		ap("y623 camera\nstream: rtsp://%s:%u/main\nonvif: http://%s:%u/onvif/device_service\n"
-		   "person: %d\ncat: %d\n", ip, RTSP_PORT, ip, HTTP_PORT, ev_state & 1, ev_state >> 1 & 1);
+		   "person: %d\n", ip, RTSP_PORT, ip, HTTP_PORT, ev_state);
 		http_reply(c, 200, "text/plain");
 	} else {
 		http_reply(c, 400, "text/plain");

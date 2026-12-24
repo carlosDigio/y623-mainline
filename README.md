@@ -15,7 +15,7 @@ What works:
   fisheye correction. It also handles auto exposure, white balance and
   day/night with the IR LEDs. Camera to decoded frame takes about 0.2 s.
 - **onvifd**: ONVIF Profile S (discovery, media, imaging, PullPoint events).
-- **persond**: person and cat detection with YOLOv5n on the NPU. It runs at
+- **persond**: person detection with YOLOv5n on the NPU. It runs at
   ~50 ms per frame on the sub-stream and reports through ONVIF events, HTTP
   hooks (e.g. homebridge-camera-ffmpeg motion URLs) and `/tmp/person.state`.
 - **Userspace**: static musl binaries of busybox, wpa_supplicant (WPA2-PSK)

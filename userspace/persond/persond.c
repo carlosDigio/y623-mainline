@@ -1,17 +1,16 @@
-// persond: person + cat detector on the NPU (YOLOv5n, ml/compiler.py program).
+// persond: person detector on the NPU (YOLOv5n, ml/compiler.py program).
 //
 // Reads the letterboxed 320x192 RGB frames camrtsp publishes in /tmp/detframe
-// (camrtsp -P), runs the network, keeps the COCO classes "person" (0) and
-// "cat" (15), and turns each into a debounced present/absent state:
+// (camrtsp -P), runs the network, keeps the COCO class "person" (0),
+// and turns it into a debounced present/absent state:
 //   /tmp/person.state   key=value lines, rewritten after every frame (atomic rename):
 //                       <class>=0|1, <class>_since, <class>_count, <class>_score,
 //                       <class>_boxes (x0,y0,x1,y1@score, 0..1 of the picture)
 //   -u/-U URL           plain-HTTP GET when a person appears / is gone (e.g. the
-//                       homebridge-camera-ffmpeg motion endpoint); -a/-A for a cat
+//                       homebridge-camera-ffmpeg motion endpoint)
 //
-//   persond [-m prog.nnp] [-f detframe] [-i interval_ms] [-t score] [-T cat_score]
-//           [-n frames_on] [-H hold_s] [-u on_url] [-U off_url] [-a cat_on_url]
-//           [-A cat_off_url] [-v]
+//   persond [-m prog.nnp] [-f detframe] [-i interval_ms] [-t score]
+//           [-n frames_on] [-H hold_s] [-u on_url] [-U off_url] [-v]
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
@@ -50,7 +49,7 @@ static const float anchors[NHEAD][NA][2] = {
 
 struct det { float score, x0, y0, x1, y1; };	/* normalised to the picture (0..1) */
 
-#define NCLS		2
+#define NCLS		1
 struct cls {
 	const char *name;
 	int id;				/* COCO class */
@@ -63,7 +62,6 @@ struct cls {
 };
 static struct cls classes[NCLS] = {
 	{ .name = "person", .id = 0 },
-	{ .name = "cat", .id = 15 },
 };
 
 static int verbose;
@@ -272,9 +270,9 @@ int main(int argc, char **argv)
 	const char *prog = "/lib/npu/yolov5n.nnp";
 	const char *DET_PATH = "/tmp/detframe";
 	int interval = 250, frames_on = 2, hold = 10, opt;
-	float thr = 0.45f, cat_thr = -1;
+	float thr = 0.45f;
 
-	while ((opt = getopt(argc, argv, "m:f:i:t:T:n:H:u:U:a:A:v")) != -1) {
+	while ((opt = getopt(argc, argv, "m:f:i:t:n:H:u:U:v")) != -1) {
 		switch (opt) {
 		case 'm': prog = optarg; break;
 		case 'f': DET_PATH = optarg; break;
@@ -282,23 +280,19 @@ int main(int argc, char **argv)
 		case 't': thr = atof(optarg); break;
 		case 'n': frames_on = atoi(optarg); break;
 		case 'H': hold = atoi(optarg); break;
-		case 'T': cat_thr = atof(optarg); break;
 		case 'u': classes[0].on_url = optarg; break;
 		case 'U': classes[0].off_url = optarg; break;
-		case 'a': classes[1].on_url = optarg; break;
-		case 'A': classes[1].off_url = optarg; break;
 		case 'v': verbose++; break;
 		default:
 			fprintf(stderr, "usage: persond [-m prog.nnp] [-f detframe] [-i interval_ms (250)] [-t score (0.45)]\n"
-				"               [-T cat_score (= -t)] [-n frames_on (2)] [-H hold_s (10)]\n"
-				"               [-u person_on_url] [-U person_off_url] [-a cat_on_url] [-A cat_off_url] [-v]\n");
+				"               [-n frames_on (2)] [-H hold_s (10)]\n"
+				"               [-u person_on_url] [-U person_off_url] [-v]\n");
 			return 1;
 		}
 	}
 	if (interval < 50) interval = 50;
 	if (frames_on < 1) frames_on = 1;
 	classes[0].thr = thr;
-	classes[1].thr = cat_thr > 0 ? cat_thr : thr;
 	signal(SIGTERM, on_signal);
 	signal(SIGINT, on_signal);
 	signal(SIGPIPE, SIG_IGN);
@@ -335,8 +329,8 @@ int main(int argc, char **argv)
 	size_t fsz = sizeof(struct detframe) + 320 * 192 * 3;
 	static uint8_t copy[sizeof(struct detframe) + 320 * 192 * 3];
 
-	logmsg("persond: %s, every %d ms, person >= %.2f, cat >= %.2f, on after %d frames, off after %d s",
-	       prog, interval, classes[0].thr, classes[1].thr, frames_on, hold);
+	logmsg("persond: %s, every %d ms, person >= %.2f, on after %d frames, off after %d s",
+	       prog, interval, classes[0].thr, frames_on, hold);
 	write_state(0, 0);
 	while (!stop) {
 		struct stat st;
@@ -405,8 +399,8 @@ int main(int argc, char **argv)
 			}
 		}
 		write_state(ms, frames);
-		if (verbose > 1 || (verbose && (classes[0].nd || classes[1].nd)))
-			logmsg("frame %u: %d person(s), %d cat(s), %.1f ms", s1 / 2, classes[0].nd, classes[1].nd, ms);
+		if (verbose > 1 || (verbose && classes[0].nd))
+			logmsg("frame %u: %d person(s), %.1f ms", s1 / 2, classes[0].nd, ms);
 		if (now_ms() - t_stat > 600e3) {
 			logmsg("status: %u frames, %.1f ms average", nstat, sum_ms / nstat);
 			sum_ms = 0; nstat = 0; t_stat = now_ms();
