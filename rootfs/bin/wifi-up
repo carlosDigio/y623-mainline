@@ -45,24 +45,22 @@ if [ -e /sys/class/net/wlan0 ]; then
     # udhcpc retries until it gets a lease; -n -q gives up after the timeout.
     # The first DISCOVERs go out before association completes and are lost:
     # retry every second rather than every 3 s.
-    if $B udhcpc -i wlan0 -O ntpsrv -s /usr/share/udhcpc/default.script -t 30 -T 1 -n -q; then
-        log "DHCP OK: $($B ifconfig wlan0 | $B grep 'inet addr')"
-        # keep renewing the lease (the probe above quits after the first one)
-        $B udhcpc -i wlan0 -O ntpsrv -s /usr/share/udhcpc/default.script -b -t 0 -T 5 > /dev/null 2>&1
-        /bin/dropbear -r /etc/dropbear/dropbear_ed25519_host_key -p 22 -s
-        log "dropbear started on port 22 (key auth only)"
-        # clock (ONVIF clients and logs want real time): DHCP NTP server or pool
-        ntp=""
-        for n in $($B cat /tmp/ntp.servers 2>/dev/null) pool.ntp.org; do ntp="$ntp -p $n"; done
-        $B ntpd $ntp
-        log "ntpd started ($ntp)"
-        /bin/ledblink 237 5 100
-    else
-        log "DHCP failed"
-        # stop wpa_supplicant so its buffered stdout is flushed to /tmp/wpa.log
-        $B killall wpa_supplicant; $B sleep 2
+    # Never give up: after a power cut the (LTE) router may boot slower than us.
+    until $B udhcpc -i wlan0 -O ntpsrv -s /usr/share/udhcpc/default.script -t 30 -T 1 -n -q; do
+        log "DHCP failed, retrying"
         /bin/ledblink 237 4 1000
-    fi
+    done
+    log "DHCP OK: $($B ifconfig wlan0 | $B grep 'inet addr')"
+    # keep renewing the lease (the probe above quits after the first one)
+    $B udhcpc -i wlan0 -O ntpsrv -s /usr/share/udhcpc/default.script -b -t 0 -T 5 > /dev/null 2>&1
+    /bin/dropbear -r /etc/dropbear/dropbear_ed25519_host_key -p 22 -s
+    log "dropbear started on port 22 (key auth only)"
+    # clock (ONVIF clients and logs want real time): DHCP NTP server or pool
+    ntp=""
+    for n in $($B cat /tmp/ntp.servers 2>/dev/null) pool.ntp.org; do ntp="$ntp -p $n"; done
+    $B ntpd $ntp
+    log "ntpd started ($ntp)"
+    /bin/ledblink 237 5 100
 else
     log "no wlan0"
     /bin/ledblink 237 4 1000
