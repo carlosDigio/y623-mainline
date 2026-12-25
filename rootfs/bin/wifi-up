@@ -40,6 +40,7 @@ if [ -e /sys/class/net/wlan0 ]; then
     $B ifconfig wlan0 up
     # no -dd: the log lives in RAM and the camera runs for weeks
     /bin/wpa_supplicant -Dwext -iwlan0 -c/etc/wpa_supplicant.conf > /tmp/wpa.log 2>&1 &
+    wp=$!
     log "wpa_supplicant started"
     echo "stage: wpa started" | /bin/sdlog WIFILOG.TXT
     # udhcpc retries until it gets a lease; -n -q gives up after the timeout.
@@ -48,11 +49,17 @@ if [ -e /sys/class/net/wlan0 ]; then
     # Never give up: after a power cut the (LTE) router may boot slower than us.
     until $B udhcpc -i wlan0 -O ntpsrv -s /usr/share/udhcpc/default.script -t 30 -T 1 -n -q; do
         log "DHCP failed, retrying"
+        if ! kill -0 "$wp" 2>/dev/null; then
+            /bin/wpa_supplicant -Dwext -iwlan0 -c/etc/wpa_supplicant.conf > /tmp/wpa.log 2>&1 &
+            wp=$!
+        fi
         /bin/ledblink 237 4 1000
     done
     log "DHCP OK: $($B ifconfig wlan0 | $B grep 'inet addr')"
     # keep renewing the lease (the probe above quits after the first one)
-    $B udhcpc -i wlan0 -O ntpsrv -s /usr/share/udhcpc/default.script -b -t 0 -T 5 > /dev/null 2>&1
+    if [ ! -s /etc/wireguard/wg0.conf ]; then
+        $B udhcpc -i wlan0 -O ntpsrv -s /usr/share/udhcpc/default.script -b -t 0 -T 5 > /dev/null 2>&1
+    fi
     /bin/dropbear -r /etc/dropbear/dropbear_ed25519_host_key -p 22 -s
     log "dropbear started on port 22 (key auth only)"
     # clock (ONVIF clients and logs want real time): DHCP NTP server or pool
@@ -60,7 +67,9 @@ if [ -e /sys/class/net/wlan0 ]; then
     for n in $($B cat /tmp/ntp.servers 2>/dev/null) pool.ntp.org; do ntp="$ntp -p $n"; done
     $B ntpd $ntp
     log "ntpd started ($ntp)"
-    /bin/wg-up > /tmp/wg.log 2>&1 &
+    if [ -s /etc/wireguard/wg0.conf ]; then
+        /bin/network-watch "$wp" >/dev/null 2>&1 &
+    fi
     /bin/ledblink 237 5 100
 else
     log "no wlan0"

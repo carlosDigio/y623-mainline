@@ -1,0 +1,25 @@
+#!/bin/sh
+# Low-rate local sampling. No network traffic, keys or camera images.
+B=/bin/busybox
+hours=${1:-24}
+case "$hours" in ''|*[!0-9]*) exit 2 ;; esac
+[ "$hours" -ge 1 ] && [ "$hours" -le 48 ] || exit 2
+umask 077
+$B mkdir /tmp/soak.lock || exit 1
+trap '/bin/busybox rmdir /tmp/soak.lock' EXIT
+exec >/tmp/soak.log 2>&1
+end=$(( $($B cut -d. -f1 /proc/uptime) + hours*3600 ))
+while :; do
+    $B awk '{print "uptime_s", $1}' /proc/uptime
+    $B grep '^MemAvailable:' /proc/meminfo
+    $B head -n 1 /proc/stat
+    $B grep 'wg0:' /proc/net/dev
+    $B cat /sys/class/net/wlan0/carrier
+    echo "camrtsp=$($B pidof camrtsp) persond=$($B pidof persond)"
+    if [ -d /record/Y623 ]; then
+        $B df -k /record | $B tail -n 1
+    fi
+    [ "$($B cut -d. -f1 /proc/uptime)" -lt "$end" ] || break
+    $B sleep 300
+done
+echo complete

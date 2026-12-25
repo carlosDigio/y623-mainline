@@ -56,10 +56,10 @@ log "wg0 up: $(echo $addrs)"
 # the kernel keeps retrying, so that fixes itself.
 export WG_ENDPOINT_RESOLUTION_RETRIES=1
 was=""
-while :; do
+while [ -d /sys/class/net/wg0 ]; do
     last=$(/bin/wg show wg0 latest-handshakes | $B cut -f2)
     age=$(( $($B date +%s) - ${last:-0} ))
-    if [ "${last:-0}" -gt 0 ] && [ $age -lt 180 ]; then
+    if [ "${last:-0}" -gt 0 ] && [ $age -ge 0 ] && [ $age -lt 180 ]; then
         now=connected
     else
         now=waiting

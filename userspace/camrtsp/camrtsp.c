@@ -67,6 +67,7 @@ static void logf_(const char *fmt, ...)
 	fputc('\n', stderr);
 }
 #define LOG(...) logf_(__VA_ARGS__)
+#include "recorder.h"
 
 static int xioctl(int fd, unsigned long req, void *arg)
 {
@@ -1864,6 +1865,8 @@ int main(int argc, char **argv)
 		audio_open();
 	if (SW && SH && !strcmp(cam, "/dev/video0"))
 		sub_open("/dev/video1", encpath, qp, gop);
+	if (getenv("Y623_RECORD"))
+		rec_start();
 
 	unsigned ncoded = 0;
 	int dew_busy = 0, dew_in = 0, dew_out = 0, dew_free[NDEW] = { 1, 1 };
@@ -1874,6 +1877,10 @@ int main(int argc, char **argv)
 	unsigned lat_n = 0;
 
 	for (;;) {
+		if (rec_terminate) {
+			rec_finish();
+			return 0;
+		}
 		struct pollfd pfd[7 + MAXCLIENTS];
 		int np = 0, aidx = -1, didx = -1;
 		pfd[np++] = (struct pollfd){ .fd = cfd, .events = POLLIN };
@@ -2001,6 +2008,7 @@ int main(int argc, char **argv)
 					LOG("IDR %.1f ms after SOF", (mono() - sof) * 1e3);
 			}
 			deliver(&vstreams[0], cmap[k.index], k.bytesused, key, sof);
+			rec_push(cmap[k.index], k.bytesused, key, sof);
 			double lat = mono() - sof;
 			lat_sum += lat; lat_n++;
 			if (lat > lat_max) lat_max = lat;

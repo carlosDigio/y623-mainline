@@ -1,0 +1,36 @@
+#!/bin/sh
+# A short Wi-Fi outage should not interrupt local recording or reboot the board.
+B=/bin/busybox
+wp=$1
+dh=
+wgpid=
+lost=0
+alive() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
+while :; do
+    if ! alive "$wp"; then
+        $B ifconfig wlan0 up
+        /bin/wpa_supplicant -Dwext -iwlan0 -c/etc/wpa_supplicant.conf >/tmp/wpa.log 2>&1 &
+        wp=$!
+        lost=1
+    fi
+    if [ "$($B cat /sys/class/net/wlan0/carrier)" != 1 ]; then
+        lost=1
+    else
+        if [ "$lost" = 1 ] && alive "$dh"; then
+            kill "$dh"
+            wait "$dh"
+            dh=
+        fi
+        lost=0
+        if ! alive "$dh"; then
+            $B udhcpc -f -i wlan0 -O ntpsrv -s /usr/share/udhcpc/default.script -t 5 -T 2 -A 5 &
+            dh=$!
+        fi
+        if ! alive "$wgpid"; then
+            $B ip link del wg0 2>/dev/null
+            /bin/wg-up >/tmp/wg.log 2>&1 &
+            wgpid=$!
+        fi
+    fi
+    $B sleep 10
+done

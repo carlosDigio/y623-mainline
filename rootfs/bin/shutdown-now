@@ -13,8 +13,10 @@ $B killall camrtsp onvifd 2>/dev/null
 i=0
 while [ $i -lt 20 ] && $B pidof camrtsp >/dev/null; do $B usleep 100000; i=$((i + 1)); done
 $B killall -9 camrtsp 2>/dev/null
-$B killall dropbear ntpd udhcpc wpa_supplicant 2>/dev/null
+$B killall network-watch wg-up dropbear ntpd udhcpc wpa_supplicant 2>/dev/null
 $B sync
+$B umount /record 2>/dev/null
+$B umount -r /record 2>/dev/null
 $B umount /mnt 2>/dev/null
 $B umount -r /mnt 2>/dev/null
 # power-cycle the SD card (vmmc = PC4 switch) so the boot ROM finds it idle

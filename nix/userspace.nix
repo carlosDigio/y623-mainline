@@ -28,7 +28,7 @@ rec {
   camrtsp = ours "camrtsp" ''
     T=${sources.tinyalsa}
     ${CC} -Os -static -s -Wall -Wno-unused-function -I${kernel}/include -I$T/include \
-      -o camrtsp userspace/camrtsp/camrtsp.c userspace/camrtsp/tinyalsa_noplugin.c \
+      -pthread -o camrtsp userspace/camrtsp/camrtsp.c userspace/camrtsp/tinyalsa_noplugin.c \
       $T/src/{pcm,pcm_hw,mixer,mixer_hw,limits}.c -lm
     install -D camrtsp $out/bin/camrtsp
   '';

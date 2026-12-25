@@ -63,6 +63,19 @@ fi
       $B sleep 5
   done ) &
 
+# Only an explicitly armed second partition can host the circular recorder.
+unset Y623_RECORD
+if [ -b /dev/mmcblk0p2 ] && $B mkdir -p /record &&
+   $B mount -t vfat -o ro,nodev,nosuid,noexec,noatime,shortname=winnt /dev/mmcblk0p2 /record; then
+    if [ -f /record/ENABLE.REC ] && [ "$($B head -c 32 /record/ENABLE.REC)" = 'Y623-CIRCULAR-V1' ] &&
+       $B mount -t vfat -o remount,rw,nodev,nosuid,noexec,noatime /dev/mmcblk0p2 /record &&
+       $B mkdir -p /record/Y623; then
+        export Y623_RECORD=1
+        log "circular recording enabled on partition 2"
+    else
+        $B umount /record
+    fi
+fi
 while :; do
     log "starting camrtsp $CAMRTSP_ARGS"
     # never let the OOM killer pick the streamer (Wi-Fi bring-up spikes)
