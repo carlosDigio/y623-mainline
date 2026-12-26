@@ -244,6 +244,54 @@ out:
 
 /* ----------------------------------------------------------------- state */
 
+/*
+ * Runtime settings written by y623d: enabled, threshold (percent),
+ * interval_ms, frames_on, hold_s, on_url, off_url. Re-read on change.
+ */
+#define CTL_PATH "/tmp/y623/persond.ctl"
+static int enabled = 1, interval = 250, frames_on = 2, hold = 10;
+static time_t person_last;
+
+static void ctl_poll(void)
+{
+	static struct timespec seen;
+	static ino_t ino;
+	static char on_url[256], off_url[256];
+	struct stat st;
+	if (stat(CTL_PATH, &st) || (st.st_ino == ino && st.st_mtim.tv_sec == seen.tv_sec &&
+				    st.st_mtim.tv_nsec == seen.tv_nsec))
+		return;
+	seen = st.st_mtim;
+	ino = st.st_ino;
+	FILE *f = fopen(CTL_PATH, "r");
+	char line[300];
+	while (f && fgets(line, sizeof(line), f)) {
+		line[strcspn(line, "\r\n")] = 0;
+		int v;
+		if (sscanf(line, "enabled=%d", &v) == 1)
+			enabled = v;
+		else if (sscanf(line, "threshold=%d", &v) == 1 && v >= 20 && v <= 95)
+			classes[0].thr = v / 100.0f;
+		else if (sscanf(line, "interval_ms=%d", &v) == 1 && v >= 250 && v <= 2000)
+			interval = v;
+		else if (sscanf(line, "frames_on=%d", &v) == 1 && v >= 1 && v <= 10)
+			frames_on = v;
+		else if (sscanf(line, "hold_s=%d", &v) == 1 && v >= 1 && v <= 120)
+			hold = v;
+		else if (!strncmp(line, "on_url=", 7)) {
+			snprintf(on_url, sizeof(on_url), "%s", line + 7);
+			classes[0].on_url = *on_url ? on_url : NULL;
+		} else if (!strncmp(line, "off_url=", 8)) {
+			snprintf(off_url, sizeof(off_url), "%s", line + 8);
+			classes[0].off_url = *off_url ? off_url : NULL;
+		}
+	}
+	if (f)
+		fclose(f);
+	logmsg("settings: %s, person >= %.2f, every %d ms, on after %d, off after %d s",
+	       enabled ? "on" : "off", classes[0].thr, interval, frames_on, hold);
+}
+
 static void write_state(double ms, unsigned frames)
 {
 	FILE *f = fopen(STATE_PATH ".new", "w");
@@ -258,6 +306,7 @@ static void write_state(double ms, unsigned frames)
 				C->dets[i].x1, C->dets[i].y1, C->dets[i].score);
 		fputc('\n', f);
 	}
+	fprintf(f, "person_last=%ld\nenabled=%d\n", (long)person_last, enabled);
 	fprintf(f, "updated=%ld\nframes=%u\ninfer_ms=%.1f\n", (long)time(NULL), frames, ms);
 	fclose(f);
 	rename(STATE_PATH ".new", STATE_PATH);
@@ -269,7 +318,7 @@ int main(int argc, char **argv)
 {
 	const char *prog = "/lib/npu/yolov5n.nnp";
 	const char *DET_PATH = "/tmp/detframe";
-	int interval = 250, frames_on = 2, hold = 10, opt;
+	int opt;
 	float thr = 0.45f;
 
 	while ((opt = getopt(argc, argv, "m:f:i:t:n:H:u:U:v")) != -1) {
@@ -333,6 +382,22 @@ int main(int argc, char **argv)
 	       prog, interval, classes[0].thr, frames_on, hold);
 	write_state(0, 0);
 	while (!stop) {
+		ctl_poll();
+		if (!enabled) {	/* no inference at all */
+			for (int c = 0; c < NCLS; c++) {
+				struct cls *C = &classes[c];
+				C->streak = C->nd = 0;
+				if (C->present) {
+					C->present = 0;
+					C->since = time(NULL);
+					if (C->off_url)
+						http_get(C->off_url);
+				}
+			}
+			write_state(0, frames);
+			sleep(1);
+			continue;
+		}
 		struct stat st;
 		if (stat(DET_PATH, &st) || (size_t)st.st_size < fsz) {
 			sleep(1);
@@ -386,7 +451,7 @@ int main(int argc, char **argv)
 			if (C->nd)
 				C->last_seen = now;
 			if (!C->present && C->streak >= frames_on) {
-				C->present = 1; C->since = time(NULL);
+				C->present = 1; C->since = person_last = time(NULL);
 				logmsg("%s: yes (%d, best %.2f at %.2f,%.2f-%.2f,%.2f)", C->name, C->nd, C->dets[0].score,
 				       C->dets[0].x0, C->dets[0].y0, C->dets[0].x1, C->dets[0].y1);
 				if (C->on_url)

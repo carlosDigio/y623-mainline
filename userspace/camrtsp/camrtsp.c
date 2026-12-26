@@ -668,6 +668,7 @@ static void deliver(struct vstream *v, const uint8_t *au, size_t n, int key, dou
 
 static struct pcm *apcm;
 static int amic_gain = -1;	/* "Mic1 Capture Volume" 0..31, -1 = leave */
+static int mic_on = 1;		/* y623d: 0 = send silence */
 static int16_t abuf[48000 * APKT_MS / 1000];
 static unsigned afill, aframes;	/* frames in abuf, frames per packet */
 static uint64_t asamples;	/* samples captured since the audio clock anchor */
@@ -794,6 +795,8 @@ static void audio_read(void)
 			asamples = 0;
 			t = aanchor;
 		}
+		if (!mic_on)	/* keep the track alive with silence */
+			memset(abuf, 0, aframes * sizeof(abuf[0]));
 		audio_deliver(abuf, aframes, (uint32_t)(uint64_t)(t * arate));
 		asamples += aframes;
 		afill = 0;
@@ -1038,6 +1041,8 @@ static double scene_light(void)
 	return ae_mean * 64.0 * ae_exp_max / ((double)ae_exp * ae_gain);
 }
 
+static void status_extra(FILE *f, double now);
+
 /*
  * /tmp/camrtsp.status (rewritten every 5 s) for other tools, and a history
  * line in the log every 10 minutes to tune the day/night thresholds.
@@ -1055,6 +1060,7 @@ static void status_tick(double now, int light)
 			"day_thr=%d\nwb_red=%d\nwb_blue=%d\n",
 			light, ae_exp, ae_exp_max, ae_gain, ae_mean, scene_light(), dn_l_base,
 			night, dn_mode, dn_night_thr, dn_day_thr, wb_r, wb_b);
+		status_extra(f, now);
 		fclose(f);
 		rename("/tmp/camrtsp.status.new", "/tmp/camrtsp.status");
 	}
@@ -1651,6 +1657,80 @@ static void sub_process(void)
 	}
 }
 
+/* ------------------------------------------------- runtime control (y623d) */
+
+#define Y623_CTL	"/tmp/y623/ctl"
+#define Y623_PRIVACY	"/tmp/y623/privacy"
+
+static unsigned ctl_fps = 30, coded_frames, dew_dropped;
+
+static int person_present(void)
+{
+	FILE *f = fopen("/tmp/person.state", "r");
+	char line[64];
+	int v = 0;
+	while (f && fgets(line, sizeof(line), f))
+		if (sscanf(line, "person=%d", &v) == 1)
+			break;
+	if (f)
+		fclose(f);
+	return v;
+}
+
+/* once a second; returns 1 when privacy mode asks us to stop capturing */
+static int y623_tick(void)
+{
+	static double last = -1;
+	static int was_paused;
+	double now = mono();
+	if (now - last < 1.0)
+		return 0;
+	last = now;
+	if (!access(Y623_PRIVACY, F_OK))
+		return 1;
+	int record = 1, event = 0;
+	FILE *f = fopen(Y623_CTL, "r");
+	char line[64];
+	while (f && fgets(line, sizeof(line), f)) {
+		int v;
+		if (sscanf(line, "mic=%d", &v) == 1)
+			mic_on = v;
+		else if (sscanf(line, "record=%d", &v) == 1)
+			record = v;
+		else if (sscanf(line, "event=%d", &v) == 1)
+			event = v;
+		else if (sscanf(line, "segment=%d", &v) == 1 && v >= 60 && v <= 900)
+			rec_seconds = v;
+		else if (sscanf(line, "fps=%d", &v) == 1 && v >= 5 && v <= 60)
+			ctl_fps = v;
+	}
+	if (f)
+		fclose(f);
+	int paused = !record || (event && !person_present());
+	if (paused != was_paused) {
+		rec_pause(paused);
+		if (!paused && vstreams[0].efd > 0 && rec_enabled)
+			request_idr(&vstreams[0]);	/* start the clip at once */
+		was_paused = paused;
+	}
+	return 0;
+}
+
+static void status_extra(FILE *f, double now)
+{
+	static double last_t;
+	static unsigned last_n;
+	int playing = 0;
+	for (int i = 0; i < MAXCLIENTS; i++)
+		playing += clients[i].state == C_PLAYING;
+	fprintf(f, "clients=%d\nfps=%.1f\nskipped=%u\nmic=%d\nrec_active=%d\nrec_errors=%u\n"
+		"rec_segment=%u\n", playing,
+		last_t > 0 && now > last_t ? (coded_frames - last_n) / (now - last_t) : 0.0,
+		dew_dropped + rec_dropped, mic_on, rec_open, rec_errors, rec_last_id);
+	last_t = now;
+	last_n = coded_frames;
+}
+
 #define DIE(msg) do { LOG("%s: %s", msg, strerror(errno)); exit(1); } while (0)
 
 static void set_ctrl(int fd, unsigned id, int val, const char *name)
@@ -1751,6 +1831,9 @@ int main(int argc, char **argv)
 		clock_gettime(CLOCK_REALTIME, &rt);
 		ntp_offset = rt.tv_sec + rt.tv_nsec / 1e9 - mono() + 2208988800.0;
 	}
+
+	if (!access(Y623_PRIVACY, F_OK))
+		return 0;
 
 	/* RTSP listener first, so clients can connect while the camera starts */
 	int lfd = socket(AF_INET, SOCK_STREAM, 0), one = 1;
@@ -1865,12 +1948,13 @@ int main(int argc, char **argv)
 		audio_open();
 	if (SW && SH && !strcmp(cam, "/dev/video0"))
 		sub_open("/dev/video1", encpath, qp, gop);
+	y623_tick();
 	if (getenv("Y623_RECORD"))
 		rec_start();
 
 	unsigned ncoded = 0;
 	int dew_busy = 0, dew_in = 0, dew_out = 0, dew_free[NDEW] = { 1, 1 };
-	unsigned dew_dropped = 0, dew_errors = 0, dew_n = 0;
+	unsigned dew_errors = 0, dew_n = 0, fps_acc = 0;
 	double dew_t0 = 0, dew_us_sum = 0, dew_us_max = 0;
 	struct timeval dew_ts = { 0 };
 	double lat_sum = 0, lat_max = 0, last_stat = mono();
@@ -1917,6 +2001,17 @@ int main(int argc, char **argv)
 			ae_frame(b.index);
 			if (cam_y[b.index])
 				awb_frame(cam_y[b.index], cam_y[b.index] + (size_t)cam_stride * H);
+			/* lower frame rate: hand frames straight back to the camera */
+			if (ctl_fps < FPS) {
+				fps_acc += ctl_fps;
+				if (fps_acc < FPS) {
+					if (xioctl(cfd, VIDIOC_QBUF, &b)) DIE("cam QBUF");
+					b = (struct v4l2_buffer){ .type = V4L2_BUF_TYPE_VIDEO_CAPTURE,
+								  .memory = V4L2_MEMORY_MMAP };
+					continue;
+				}
+				fps_acc -= FPS;
+			}
 			if (dew_on) {
 				/* camera buffer -> EISE -> a free dewarp buffer */
 				int j = -1;
@@ -2009,6 +2104,7 @@ int main(int argc, char **argv)
 			}
 			deliver(&vstreams[0], cmap[k.index], k.bytesused, key, sof);
 			rec_push(cmap[k.index], k.bytesused, key, sof);
+			coded_frames++;
 			double lat = mono() - sof;
 			lat_sum += lat; lat_n++;
 			if (lat > lat_max) lat_max = lat;
@@ -2047,6 +2143,13 @@ int main(int argc, char **argv)
 			}
 		}
 		daynight_tick();
+		if (y623_tick()) {
+			LOG("privacy mode: stopping capture");
+			if (rec_enabled)
+				rec_finish();
+			ir_leds(0);
+			return 0;
+		}
 		double now = mono();
 		rtcp_tick(now);
 		for (int i = 0; i < MAXCLIENTS; i++) {

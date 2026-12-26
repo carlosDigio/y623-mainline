@@ -1,0 +1,18 @@
+#!/bin/sh
+# y-settings load|save -- keep the runtime settings across reboots. They live on
+# the recording partition, and only if that card is armed for recording (the
+# boot partition is never remounted read-write for this).
+B=/bin/busybox
+CUR=/tmp/y623/settings
+STORE=/record/Y623-SETTINGS.TXT
+
+[ -f /record/ENABLE.REC ] || exit 0
+case $1 in
+    load)
+        $B mkdir -p /tmp/y623
+        [ -f $STORE ] && $B cp $STORE $CUR ;;
+    save)
+        [ -f $CUR ] && $B cp $CUR /record/Y623-SETTINGS.$$ &&
+            $B mv /record/Y623-SETTINGS.$$ $STORE && $B sync ;;
+    *) echo "usage: y-settings load|save" >&2; exit 1 ;;
+esac

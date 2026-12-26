@@ -9,7 +9,7 @@ echo "shutdown-now: $what" > /dev/console
 $B killall wdog 2>/dev/null
 # stop the respawn loops, then the services (camrtsp releases VE/VIN/EISE)
 $B killall camera-up 2>/dev/null
-$B killall camrtsp onvifd 2>/dev/null
+$B killall camrtsp onvifd persond y623d 2>/dev/null
 i=0
 while [ $i -lt 20 ] && $B pidof camrtsp >/dev/null; do $B usleep 100000; i=$((i + 1)); done
 $B killall -9 camrtsp 2>/dev/null

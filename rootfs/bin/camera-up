@@ -31,6 +31,31 @@ log "drivers loaded"
 
 [ "$PERSOND" = 1 ] && { $B insmod /lib/modules/sun8i-npu.ko || log "insmod sun8i-npu failed"; }
 
+# Only an explicitly armed second partition can host the circular recorder.
+unset Y623_RECORD
+if [ -b /dev/mmcblk0p2 ] && $B mkdir -p /record &&
+   $B mount -t vfat -o ro,nodev,nosuid,noexec,noatime,shortname=winnt /dev/mmcblk0p2 /record; then
+    if [ -f /record/ENABLE.REC ] && [ "$($B head -c 32 /record/ENABLE.REC)" = 'Y623-CIRCULAR-V1' ] &&
+       $B mount -t vfat -o remount,rw,nodev,nosuid,noexec,noatime /dev/mmcblk0p2 /record &&
+       $B mkdir -p /record/Y623; then
+        export Y623_RECORD=1
+        log "circular recording enabled on partition 2"
+    else
+        $B umount /record
+    fi
+fi
+# Stored settings (privacy, detector...) must be in place before anything that
+# captures or detects is started.
+/bin/y-settings load
+/bin/y623d -a || log "y623d -a failed"
+if [ -s /etc/y623d.token ]; then
+  ( while :; do
+        /bin/y623d > /tmp/y623d.log 2>&1
+        log "y623d exited ($?), restarting in 5 s"
+        $B sleep 5
+    done ) &
+fi
+
 # Person detector on the NPU. The 1.9 MB model lives on the SD card (an
 # initramfs copy would stay in RAM): mounted read-only just until persond has
 # loaded it (persond writes /tmp/person.state once loaded). Respawned; it waits
@@ -63,23 +88,13 @@ fi
       $B sleep 5
   done ) &
 
-# Only an explicitly armed second partition can host the circular recorder.
-unset Y623_RECORD
-if [ -b /dev/mmcblk0p2 ] && $B mkdir -p /record &&
-   $B mount -t vfat -o ro,nodev,nosuid,noexec,noatime,shortname=winnt /dev/mmcblk0p2 /record; then
-    if [ -f /record/ENABLE.REC ] && [ "$($B head -c 32 /record/ENABLE.REC)" = 'Y623-CIRCULAR-V1' ] &&
-       $B mount -t vfat -o remount,rw,nodev,nosuid,noexec,noatime /dev/mmcblk0p2 /record &&
-       $B mkdir -p /record/Y623; then
-        export Y623_RECORD=1
-        log "circular recording enabled on partition 2"
-    else
-        $B umount /record
-    fi
-fi
 while :; do
-    log "starting camrtsp $CAMRTSP_ARGS"
+    # privacy mode: no capture, no encoder, no microphone
+    while [ -f /tmp/y623/privacy ]; do $B sleep 1; done
+    EXTRA="$($B cat /tmp/y623/camrtsp.args 2>/dev/null)"
+    log "starting camrtsp $CAMRTSP_ARGS $EXTRA"
     # never let the OOM killer pick the streamer (Wi-Fi bring-up spikes)
-    ( echo -900 > /proc/self/oom_score_adj; exec /bin/camrtsp $CAMRTSP_ARGS ) > /tmp/camrtsp.log 2>&1
+    ( echo -900 > /proc/self/oom_score_adj; exec /bin/camrtsp $CAMRTSP_ARGS $EXTRA ) > /tmp/camrtsp.log 2>&1
     log "camrtsp exited ($?), restarting in 2 s"
     $B cat /tmp/camrtsp.log
     $B sleep 2

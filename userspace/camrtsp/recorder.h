@@ -25,6 +25,9 @@ static int rec_enabled, rec_gap = 1;
 static volatile sig_atomic_t rec_terminate;
 static int rec_stop;
 static unsigned rec_cc, rec_table;
+/* runtime control and status; written under rec_lock or by the writer only */
+static int rec_paused, rec_open;
+static unsigned rec_last_id, rec_errors, rec_dropped, rec_seconds = REC_SECONDS;
 
 static int rec_psi(FILE *f, unsigned pid, const uint8_t *body, size_t len)
 {
@@ -137,7 +140,7 @@ static void *rec_writer(void *unused)
 	int scanned = 0;
 	for (;;) {
 		pthread_mutex_lock(&rec_lock);
-		while (!rec_head && !rec_stop) {
+		while (!rec_head && !rec_stop && !(rec_paused && f)) {
 			struct timespec until;
 			clock_gettime(CLOCK_REALTIME, &until);
 			until.tv_sec++;
@@ -148,11 +151,17 @@ static void *rec_writer(void *unused)
 			rec_close(&f);
 			return NULL;
 		}
+		if (!rec_head) {	/* paused: queue drained, close the file */
+			pthread_mutex_unlock(&rec_lock);
+			rec_close(&f);
+			rec_open = 0;
+			continue;
+		}
 		struct rec_frame *a = rec_head;
 		rec_head = a->next;
 		if (!rec_head) rec_tail = NULL;
 		pthread_mutex_unlock(&rec_lock);
-		if (a->key && f && (a->split || a->sof-start >= REC_SECONDS ||
+		if (a->key && f && (a->split || a->sof-start >= rec_seconds ||
 		    ftello(f) >= 1024LL*1024*1024)) rec_close(&f);
 		if (!f && a->key && a->sof >= retry) {
 			if (!scanned && rec_scan(&last, &oldest)) goto fail;
@@ -175,9 +184,12 @@ static void *rec_writer(void *unused)
 		goto done;
 fail:
 		LOG("record: storage unavailable; retry in 30s");
+		rec_errors++;
 		rec_close(&f);
 		retry = a->sof + 30;
 done:
+		rec_open = f != NULL;
+		rec_last_id = last;
 		pthread_mutex_lock(&rec_lock);
 		rec_used -= sizeof *a + a->len;
 		pthread_mutex_unlock(&rec_lock);
@@ -195,6 +207,13 @@ static void rec_finish(void)
 	pthread_mutex_unlock(&rec_lock);
 	pthread_join(rec_thread, NULL);
 }
+static __attribute__((unused)) void rec_pause(int paused)
+{
+	pthread_mutex_lock(&rec_lock);
+	rec_paused = paused;
+	pthread_cond_signal(&rec_ready);
+	pthread_mutex_unlock(&rec_lock);
+}
 static void rec_start(void)
 {
 	if (pthread_create(&rec_thread, NULL, rec_writer, NULL)) {
@@ -207,7 +226,11 @@ static void rec_start(void)
 
 static void rec_push(const uint8_t *data, size_t len, int key, double sof)
 {
-	if (!rec_enabled || !len || (rec_gap && !key)) return;
+	if (!rec_enabled || !len || rec_paused) {
+		rec_gap = 1;
+		return;
+	}
+	if (rec_gap && !key) return;
 	pthread_mutex_lock(&rec_lock);
 	struct rec_frame *a = NULL;
 	if (len <= REC_LIMIT && sizeof *a + len <= REC_LIMIT - rec_used)
@@ -216,6 +239,7 @@ static void rec_push(const uint8_t *data, size_t len, int key, double sof)
 		pthread_mutex_unlock(&rec_lock);
 		if (!rec_gap) LOG("record: queue full, waiting for IDR");
 		rec_gap = 1;
+		rec_dropped++;
 		return;
 	}
 	a->next = NULL; a->sof = sof; a->key = key; a->split = rec_gap; a->len = len;
