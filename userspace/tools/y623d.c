@@ -578,7 +578,14 @@ static void status_json(struct str *s)
 	    FW_VERSION, health, why.b, uptime);
 	add(s, "\"cpu\":%d,\"mem_available_kib\":%ld,\"mem_total_kib\":%ld,\"wifi_dbm\":%d,",
 	    cpu_percent(), meminfo("MemAvailable"), meminfo("MemTotal"), wifi_dbm());
-	add(s, "\"ip\":\"%s\",\"vpn_ip\":\"%s\",", ip, vpn);
+	char mac[24] = "";
+	f = fopen(path("/sys/class/net/wlan0/address"), "r");
+	if (f) {
+		if (fscanf(f, "%23[0-9a-fA-F:]", mac) != 1)
+			mac[0] = 0;
+		fclose(f);
+	}
+	add(s, "\"mac\":\"%s\",\"ip\":\"%s\",\"vpn_ip\":\"%s\",", mac, ip, vpn);
 	add(s, "\"wg\":{\"handshake_age\":%ld,\"rx\":%llu,\"tx\":%llu},",
 	    handshake ? now - handshake : -1L, rx, tx);
 	add(s, "\"video\":%d,\"detector\":%d,\"clients\":%ld,\"fps\":%.1f,\"night\":%ld,",

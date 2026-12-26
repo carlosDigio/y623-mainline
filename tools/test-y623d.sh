@@ -7,9 +7,10 @@ pid=
 trap '[ -z "$pid" ] || kill $pid 2>/dev/null; rm -rf "$tmp"' EXIT
 ${CC:-cc} -Wall -Wno-format-truncation -o "$tmp/y623d" "$here/../userspace/tools/y623d.c"
 r=$tmp/root
-mkdir -p $r/tmp $r/etc $r/bin $r/dev $r/proc/net $r/proc/100 $r/proc/101 $r/record/Y623
+mkdir -p $r/sys/class/net/wlan0 $r/tmp $r/etc $r/bin $r/dev $r/proc/net $r/proc/100 $r/proc/101 $r/record/Y623
 token=0123456789abcdef0123456789abcdef
 echo $token > $r/etc/y623d.token
+echo 98:03:cf:00:00:01 > $r/sys/class/net/wlan0/address
 echo camrtsp > $r/proc/100/comm
 echo persond > $r/proc/101/comm
 echo "1000.0 900.0" > $r/proc/uptime
@@ -33,7 +34,7 @@ json() { python3 -c 'import json,sys; d=json.load(sys.stdin); assert eval(sys.ar
 
 [ "$(curl -s -o /dev/null -w '%{http_code}' $base/status)" = 401 ] || fail "no token accepted"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer 0123' $base/status)" = 401 ] || fail "short token accepted"
-req $base/status | json 'd["health"]=="ok" and d["sd"]["segments"]==2 and d["sd"]["latest"]=="R0000002.TS" and d["wg"]["rx"]==111 and d["wg"]["tx"]==222 and d["wifi_dbm"]==-55 and d["person"]==1 and d["fps"]==29.9'
+req $base/status | json 'd["health"]=="ok" and d["sd"]["segments"]==2 and d["sd"]["latest"]=="R0000002.TS" and d["wg"]["rx"]==111 and d["wg"]["tx"]==222 and d["wifi_dbm"]==-55 and d["person"]==1 and d["fps"]==29.9 and d["mac"]=="98:03:cf:00:00:01"'
 req $base/recordings | json 'd["total"]==2 and d["items"][0]["name"]=="R0000002.TS" and d["items"][0]["active"]==1'
 req "$base/recordings?offset=1&limit=1" | json 'len(d["items"])==1 and d["items"][0]["name"]=="R0000001.TS"'
 [ "$(req $base/recordings/R0000002.TS)" = segment-two ] || fail download
