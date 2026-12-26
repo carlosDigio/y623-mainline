@@ -58,7 +58,7 @@ It boots immediately, without reading the UART (RX floats on this board).
     $Z -O2 -DDLA_2_CONFIG -include userspace/persond/compat.h $U -Ifw/include -Ifw \
        -o persond userspace/persond/{persond,netcore,nn,port}.c fw/*.c -lm
     # small tools
-    for t in gpioset sdctl wdog ledblink y623d; do $Z -Os -o $t userspace/tools/$t.c; done
+    for t in gpioset sdctl wdog ledblink modload y623d; do $Z -Os -o $t userspace/tools/$t.c; done
 
 busybox 1.37.0 (`configs/busybox.config`), wpa_supplicant 2.11
 (`configs/wpa_supplicant.config`, wext driver, WPA2-PSK, internal crypto) and

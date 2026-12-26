@@ -13,23 +13,26 @@ $B ls -l /sys/bus/sdio/devices/
 
 echo "stage: before insmod" | /bin/sdlog WIFILOG.TXT
 log "insmod 8189fs"
+# Power save off: with it on, the camera misses ARP requests while idle and
+# drops off the network. modload because busybox insmod ignores parameters.
+load() { /bin/modload "$1" rtw_power_mgnt=0 rtw_ips_mode=0 || $B insmod "$1"; }
 # The 2 MiB driver lives on the SD card, not in the initramfs: as reclaimable
 # page cache it does not use the scarce unmovable RAM (an initramfs copy plus
 # the kernel's load buffer OOM-killed boot processes).
 if [ -f /lib/modules/8189fs.ko ]; then
-    $B insmod /lib/modules/8189fs.ko rtw_power_mgnt=0 rtw_ips_mode=0
+    load /lib/modules/8189fs.ko
     rc=$?
 else
     rc=1; i=0
     while [ $i -lt 10 ] && [ ! -b /dev/mmcblk0p1 ]; do $B sleep 1; i=$((i + 1)); done
     if $B mount -t vfat -o ro /dev/mmcblk0p1 /mnt; then
-        $B insmod /mnt/8189fs.ko rtw_power_mgnt=0 rtw_ips_mode=0
+        load /mnt/8189fs.ko
         rc=$?
         $B umount /mnt
     fi
     echo 3 > /proc/sys/vm/drop_caches
 fi
-log "insmod rc=$rc"
+log "insmod rc=$rc power_mgnt=$($B cat /sys/module/8189fs/parameters/rtw_power_mgnt 2>/dev/null)"
 echo "stage: after insmod" | /bin/sdlog WIFILOG.TXT
 
 i=0

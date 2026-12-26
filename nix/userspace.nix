@@ -48,7 +48,7 @@ rec {
   '';
 
   tools = ours "y623-tools" ''
-    for t in gpioset sdctl wdog ledblink y623d; do
+    for t in gpioset sdctl wdog ledblink modload y623d; do
       ${CC} -Os -static -s -o $t userspace/tools/$t.c
       install -D $t $out/bin/$t
     done
