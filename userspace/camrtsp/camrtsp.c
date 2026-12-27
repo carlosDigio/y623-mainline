@@ -844,7 +844,7 @@ static int ae_fd = -1, ae_target = 70, ae_flicker = 50, ae_gain_max = 1024;
 static int ae_exp, ae_gain, ae_exp_max = 1336, ae_vts = 1340, ae_skip;
 static double ae_mean = -1;
 static uint8_t *cam_y[NCAM + NDEW];
-static struct osd osd_main, osd_sub;
+static struct osd osd_main;
 static unsigned cam_stride;
 
 static int sd_get(unsigned id)
@@ -1659,14 +1659,8 @@ static void sub_process(void)
 				    (t1 - t) * 1e3, (mono() - t1) * 1e3);
 			}
 		}
-		/* after det_publish: the detector never sees the overlay */
-		if (smap[b.index]) {
-			struct dma_buf_sync sy = { .flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE };
-			xioctl(sdmafd[b.index], DMA_BUF_IOCTL_SYNC, &sy);
-			osd_draw(&osd_sub, smap[b.index], sstride, SW, SH, time(NULL));
-			sy.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE;
-			xioctl(sdmafd[b.index], DMA_BUF_IOCTL_SYNC, &sy);
-		}
+		/* no timestamp here: these are cached capture buffers and CPU writes
+		 * do not reliably reach the encoder; only the main stream has it */
 		struct v4l2_buffer e = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT,
 					 .memory = V4L2_MEMORY_DMABUF, .index = b.index,
 					 .bytesused = ssizeimage, .length = ssizeimage,
