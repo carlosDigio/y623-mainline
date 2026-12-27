@@ -53,15 +53,15 @@ static void osd_render(struct osd *o, time_t now, int s)
 	o->scale = s;
 }
 
-/* top right corner; writes only, safe on uncached mappings */
+/* top left corner; writes only, safe on uncached mappings */
 static void osd_draw(struct osd *o, uint8_t *nv12, unsigned stride, unsigned width,
 		     unsigned height, time_t now)
 {
 	int s = width >= 1280 ? 4 : 2;
-	int w = OSD_W(s), h = OSD_H(s), x = (int)width - w - 4 * s, y = 4 * s;
+	int w = OSD_W(s), h = OSD_H(s), x = 4 * s, y = 4 * s;
 
 	/* nothing to show until ntpd has set the clock (2025-01-01) */
-	if (now < 1735689600 || x < 0 || (unsigned)(y + h) > height)
+	if (now < 1735689600 || (unsigned)(x + w) > width || (unsigned)(y + h) > height)
 		return;
 	if (o->when != now || o->scale != s)
 		osd_render(o, now, s);
