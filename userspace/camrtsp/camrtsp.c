@@ -43,6 +43,8 @@
 #include <linux/gpio.h>
 #include <tinyalsa/asoundlib.h>
 #include <linux/sun8i-eise.h>
+#include <linux/dma-buf.h>
+#include "osd.h"
 
 #define NCAM		2	/* camera capture buffers */
 #define NDEW		2	/* extra camera buffers used as dewarp outputs */
@@ -808,7 +810,8 @@ static void audio_read(void)
 static int ae_fd = -1, ae_target = 70, ae_flicker = 50, ae_gain_max = 1024;
 static int ae_exp, ae_gain, ae_exp_max = 1336, ae_vts = 1340, ae_skip;
 static double ae_mean = -1;
-static const uint8_t *cam_y[NCAM + NDEW];
+static uint8_t *cam_y[NCAM + NDEW];
+static struct osd osd_main, osd_sub;
 static unsigned cam_stride;
 
 static int sd_get(unsigned id)
@@ -1417,7 +1420,7 @@ struct detframe {
 };
 static unsigned det_ms;			/* 0 = off */
 static struct detframe *det;
-static const uint8_t *smap[NSUBCAM];	/* camera buffers (dmabuf mmap) */
+static uint8_t *smap[NSUBCAM];	/* camera buffers (dmabuf mmap) */
 static double det_last;
 
 static void det_open(void)
@@ -1556,13 +1559,12 @@ static int sub_open(const char *cam, const char *encpath, unsigned qp, unsigned 
 			return sub_fail("cam EXPBUF");
 		sdmafd[i] = e.fd;
 		smap[i] = NULL;
-		if (det_ms) {
-			void *m = mmap(NULL, ssizeimage, PROT_READ, MAP_SHARED, e.fd, 0);
-			if (m == MAP_FAILED)
-				LOG("sub-stream: dmabuf mmap: %s; detector frames off", strerror(errno));
-			else
-				smap[i] = m;
-		}
+		/* read by the detector, written by the date overlay */
+		void *m = mmap(NULL, ssizeimage, PROT_READ | PROT_WRITE, MAP_SHARED, e.fd, 0);
+		if (m == MAP_FAILED)
+			LOG("sub-stream: dmabuf mmap: %s; no detector frames or date", strerror(errno));
+		else
+			smap[i] = m;
 	}
 	if (det_ms && smap[0] && SW <= 1920 && SH * 2 >= SW / 4)
 		det_open();
@@ -1623,6 +1625,14 @@ static void sub_process(void)
 				LOG("detframe %u: %.1f ms; full-frame row memcpy %.1f ms", det->seq / 2,
 				    (t1 - t) * 1e3, (mono() - t1) * 1e3);
 			}
+		}
+		/* after det_publish: the detector never sees the overlay */
+		if (smap[b.index]) {
+			struct dma_buf_sync sy = { .flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_WRITE };
+			xioctl(sdmafd[b.index], DMA_BUF_IOCTL_SYNC, &sy);
+			osd_draw(&osd_sub, smap[b.index], sstride, SW, SH, time(NULL));
+			sy.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_WRITE;
+			xioctl(sdmafd[b.index], DMA_BUF_IOCTL_SYNC, &sy);
 		}
 		struct v4l2_buffer e = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT,
 					 .memory = V4L2_MEMORY_DMABUF, .index = b.index,
@@ -1759,6 +1769,8 @@ static int find_encoder(char *path, size_t len)
 
 int main(int argc, char **argv)
 {
+	setenv("TZ", OSD_DEFAULT_TZ, 0);
+	tzset();
 	char encpath[32] = "", *cam = "/dev/video0";
 	unsigned qp = 30, gop = 60, coded_kib = 512, port = 554;
 	int opt, want_audio = 1;
@@ -1908,7 +1920,8 @@ int main(int argc, char **argv)
 		struct v4l2_buffer qb = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE,
 					  .memory = V4L2_MEMORY_MMAP, .index = i };
 		if (!xioctl(cfd, VIDIOC_QUERYBUF, &qb)) {
-			void *m = mmap(NULL, qb.length, PROT_READ, MAP_SHARED, cfd, qb.m.offset);
+			void *m = mmap(NULL, qb.length, PROT_READ | PROT_WRITE, MAP_SHARED,
+				       cfd, qb.m.offset);
 			cam_y[i] = m == MAP_FAILED ? NULL : m;
 		}
 	}
@@ -2037,6 +2050,8 @@ int main(int argc, char **argv)
 				b = (struct v4l2_buffer){ .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .memory = V4L2_MEMORY_MMAP };
 				continue;
 			}
+			if (cam_y[b.index])
+				osd_draw(&osd_main, cam_y[b.index], stride, W, H, time(NULL));
 			struct v4l2_buffer e = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT,
 						 .memory = V4L2_MEMORY_DMABUF, .index = b.index,
 						 .bytesused = of.fmt.pix.sizeimage, .length = camsize,
@@ -2071,6 +2086,9 @@ int main(int argc, char **argv)
 					dew_n++;
 					if (res.time_us > dew_us_max)
 						dew_us_max = res.time_us;
+					if (cam_y[NCAM + dew_out])
+						osd_draw(&osd_main, cam_y[NCAM + dew_out], stride, W, H,
+							 time(NULL));
 					struct v4l2_buffer q = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT,
 						.memory = V4L2_MEMORY_DMABUF, .index = dew_out,
 						.bytesused = of.fmt.pix.sizeimage, .length = camsize,
