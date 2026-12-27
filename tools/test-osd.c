@@ -12,11 +12,13 @@ int main(int argc, char **argv)
 	uint8_t *f = malloc(stride * h * 3 / 2);
 
 	memset(f, 90, stride * h * 3 / 2);
+	unsigned x = w - OSD_W(2) - 8;	/* right aligned, 8 px margin */
 	osd_draw(&sub_osd, f, stride, w, h, 0);
-	assert(f[9 * stride + 9] == 90);		/* clock not set: untouched */
+	assert(f[9 * stride + x + 1] == 90);		/* clock not set: untouched */
 	osd_draw(&sub_osd, f, stride, w, h, 1798400112);
-	assert(f[8 * stride + 8] == 16 && f[(h + 4) * stride + 8] == 128);
-	assert(f[8 * stride + 8 + OSD_W(2)] == 90 && f[7 * stride + 8] == 90);
+	assert(f[8 * stride + x] == 16 && f[(h + 4) * stride + x] == 128);
+	assert(f[8 * stride + x + OSD_W(2)] == 90 && f[8 * stride + x - 1] == 90);
+	assert(f[7 * stride + x] == 90 && f[8 * stride + 8] == 90);
 	memset(f, 90, stride * h * 3 / 2);
 	osd_draw(&main_osd, f, stride, 100, h, 1798400112);	/* too small */
 	assert(f[9 * stride + 9] == 90);
@@ -27,9 +29,9 @@ int main(int argc, char **argv)
 	osd_draw(&main_osd, f, stride, w, h, argc > 2 ? atol(argv[2]) : 1798400112);
 	if (argc > 1) {
 		FILE *o = fopen(argv[1], "wb");
-		fprintf(o, "P5 560 80 255\n");
+		fprintf(o, "P5 640 80 255\n");
 		for (int r = 0; r < 80; r++)
-			fwrite(f + (size_t)r * stride, 1, 560, o);
+			fwrite(f + (size_t)r * stride + w - 640, 1, 640, o);
 		fclose(o);
 	}
 	puts("osd: ok");

@@ -677,6 +677,9 @@ static uint64_t asamples;	/* samples captured since the audio clock anchor */
 static double aanchor;		/* CLOCK_MONOTONIC time of sample 0 */
 static unsigned aresync;
 
+static int amic_cur = -1;	/* gain read back from the mixer */
+static int mic_gain(int set);
+
 static void audio_open(void)
 {
 	struct pcm_config cfg = {
@@ -686,14 +689,7 @@ static void audio_open(void)
 	};
 
 	aframes = cfg.period_size;
-	if (amic_gain >= 0) {
-		struct mixer *m = mixer_open(0);
-		struct mixer_ctl *ctl = m ? mixer_get_ctl_by_name(m, "Mic1 Capture Volume") : NULL;
-		if (!ctl || mixer_ctl_set_value(ctl, 0, amic_gain))
-			LOG("audio: cannot set mic gain");
-		if (m)
-			mixer_close(m);
-	}
+	amic_cur = mic_gain(amic_gain);
 	apcm = pcm_open(0, 0, PCM_IN | PCM_NONBLOCK, &cfg);
 	if (!apcm || !pcm_is_ready(apcm)) {
 		LOG("audio: %s; stream is video only", apcm ? pcm_get_error(apcm) : "no pcm");
@@ -705,9 +701,27 @@ static void audio_open(void)
 	if (pcm_start(apcm))
 		LOG("audio start: %s", pcm_get_error(apcm));
 	audio_on = 1;
+	rec_audio = !(arate % 8000);
 	asamples = 0;
 	aanchor = mono();
 	LOG("audio: %u Hz mono %s, %u ms packets", arate, aenc_name, APKT_MS);
+}
+
+/* "Mic1 Capture Volume"; returns the value in effect, or -1 */
+static int mic_gain(int set)
+{
+	struct mixer *m = mixer_open(0);
+	struct mixer_ctl *ctl = m ? mixer_get_ctl_by_name(m, "Mic1 Capture Volume") : NULL;
+	int v = -1;
+
+	if (ctl) {
+		if (set >= 0 && mixer_ctl_set_value(ctl, 0, set))
+			LOG("audio: cannot set mic gain");
+		v = mixer_ctl_get_value(ctl, 0);
+	}
+	if (m)
+		mixer_close(m);
+	return v;
 }
 
 /* G.711 (ITU-T G.711 / Sun g711.c reference algorithm) */
@@ -767,6 +781,23 @@ static void audio_deliver(const int16_t *pcm, unsigned n, uint32_t ts)
 	}
 }
 
+/* recordings keep 8 kHz A-law whatever the live stream uses */
+static void audio_record(const int16_t *pcm, unsigned n, double t)
+{
+	uint8_t out[REC_AUDIO_MAX];
+	unsigned step = arate >= 16000 ? arate / 8000 : 1, len = 0;
+
+	if (arate % 8000)
+		return;
+	for (unsigned i = 0; i + step <= n && len < sizeof(out); i += step) {
+		int sum = 0;
+		for (unsigned j = 0; j < step; j++)
+			sum += pcm[i + j];
+		out[len++] = alaw(sum / (int)step);
+	}
+	rec_push_audio(out, len, t);
+}
+
 static void audio_read(void)
 {
 	for (;;) {
@@ -800,6 +831,8 @@ static void audio_read(void)
 		if (!mic_on)	/* keep the track alive with silence */
 			memset(abuf, 0, aframes * sizeof(abuf[0]));
 		audio_deliver(abuf, aframes, (uint32_t)(uint64_t)(t * arate));
+		if (mic_on)
+			audio_record(abuf, aframes, t);
 		asamples += aframes;
 		afill = 0;
 	}
@@ -1705,6 +1738,10 @@ static int y623_tick(void)
 		int v;
 		if (sscanf(line, "mic=%d", &v) == 1)
 			mic_on = v;
+		else if (sscanf(line, "gain=%d", &v) == 1 && v >= 0 && v <= 31) {
+			if (audio_on && v != amic_cur)
+				amic_cur = mic_gain(v);
+		}
 		else if (sscanf(line, "record=%d", &v) == 1)
 			record = v;
 		else if (sscanf(line, "event=%d", &v) == 1)
@@ -1733,10 +1770,10 @@ static void status_extra(FILE *f, double now)
 	int playing = 0;
 	for (int i = 0; i < MAXCLIENTS; i++)
 		playing += clients[i].state == C_PLAYING;
-	fprintf(f, "clients=%d\nfps=%.1f\nskipped=%u\nmic=%d\nrec_active=%d\nrec_errors=%u\n"
+	fprintf(f, "clients=%d\nfps=%.1f\nskipped=%u\nmic=%d\nrec_active=%d\nmic_gain=%d\nrec_errors=%u\n"
 		"rec_segment=%u\n", playing,
 		last_t > 0 && now > last_t ? (coded_frames - last_n) / (now - last_t) : 0.0,
-		dew_dropped + rec_dropped, mic_on, rec_open, rec_errors, rec_last_id);
+		dew_dropped + rec_dropped, mic_on, rec_open, amic_cur, rec_errors, rec_last_id);
 	last_t = now;
 	last_n = coded_frames;
 }

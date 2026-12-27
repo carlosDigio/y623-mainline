@@ -59,6 +59,7 @@ static struct setting S[] = {
 	{ "surveillance", T_BOOL, 0, 1, "1" },
 	{ "recording", T_BOOL, 0, 1, "1" },
 	{ "mic", T_BOOL, 0, 1, "1" },
+	{ "mic_gain", T_INT, 0, 31, "-1" },	/* -1: codec default */
 	{ "led", T_BOOL, 0, 1, "1" },
 	{ "notify", T_BOOL, 0, 1, "1" },
 	{ "night", T_ENUM, 0, 0, "auto", "auto|day|night" },
@@ -255,8 +256,8 @@ static void apply(void)
 	int restart = 0;
 
 	mkdir(path("/tmp/y623"), 0700);
-	write_file("/tmp/y623/ctl", "mic=%d\nrecord=%d\nevent=%d\nsegment=%d\nfps=%d\n",
-		   on("mic"), on("recording"), !strcmp(find("rec_mode")->val, "event"),
+	write_file("/tmp/y623/ctl", "mic=%d\ngain=%d\nrecord=%d\nevent=%d\nsegment=%d\nfps=%d\n",
+		   on("mic"), on("mic_gain"), on("recording"), !strcmp(find("rec_mode")->val, "event"),
 		   on("segment_s"), on("fps"));
 	/* shared with onvifd (IrCutFilter): only write when our setting changes */
 	if (strcmp(night_applied, find("night")->val)) {
@@ -600,6 +601,7 @@ static void status_json(struct str *s)
 	    "\"segments\":%d,\"oldest\":%ld,\"newest\":%ld,\"latest\":\"%s\",\"recording\":%d,\"errors\":%ld},",
 	    sd, mounted, writable, total_mb, free_mb, nseg, oldest, newest, seg_name,
 	    rec_active, rec_errors);
+	add(s, "\"mic_gain\":%ld,", video ? kvl(cam, "mic_gain", -1) : -1);
 	add(s, "\"config\":");
 	config_json(s);
 	add(s, "}");

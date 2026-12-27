@@ -21,7 +21,7 @@ printf '#!/bin/sh\nprintf "priv\\tpub\\t51820\\toff\\npeer\\t(none)\\t1.2.3.4:5\
 chmod +x $r/bin/wg
 touch $r/dev/mmcblk0p2 $r/record/Y623/R0000001.TS $r/record/Y623/OTHER.TS
 printf 'segment-two' > $r/record/Y623/R0000002.TS
-printf 'clients=1\nfps=29.9\nnight=0\nrec_active=1\nrec_errors=0\nrec_segment=2\n' > $r/tmp/camrtsp.status
+printf 'clients=1\nfps=29.9\nnight=0\nrec_active=1\nrec_errors=0\nrec_segment=2\nmic_gain=20\n' > $r/tmp/camrtsp.status
 printf 'person=1\nperson_last=1234\n' > $r/tmp/person.state
 
 port=18623
@@ -35,6 +35,11 @@ json() { python3 -c 'import json,sys; d=json.load(sys.stdin); assert eval(sys.ar
 [ "$(curl -s -o /dev/null -w '%{http_code}' $base/status)" = 401 ] || fail "no token accepted"
 [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer 0123' $base/status)" = 401 ] || fail "short token accepted"
 req $base/status | json 'd["health"]=="ok" and d["sd"]["segments"]==2 and d["sd"]["latest"]=="R0000002.TS" and d["wg"]["rx"]==111 and d["wg"]["tx"]==222 and d["wifi_dbm"]==-55 and d["person"]==1 and d["fps"]==29.9 and d["mac"]=="98:03:cf:00:00:01"'
+req $base/status | json 'd["mic_gain"]==20 and d["config"]["mic_gain"]==-1'
+grep -qx gain=-1 $r/tmp/y623/ctl || fail "default gain"
+req -d mic_gain=25 $base/config | json 'd["mic_gain"]==25'
+grep -qx gain=25 $r/tmp/y623/ctl || fail "mic gain"
+[ "$(req -o /dev/null -w '%{http_code}' -d mic_gain=32 $base/config)" = 400 ] || fail "gain range"
 req $base/recordings | json 'd["total"]==2 and d["items"][0]["name"]=="R0000002.TS" and d["items"][0]["active"]==1'
 req "$base/recordings?offset=1&limit=1" | json 'len(d["items"])==1 and d["items"][0]["name"]=="R0000001.TS"'
 [ "$(req $base/recordings/R0000002.TS)" = segment-two ] || fail download

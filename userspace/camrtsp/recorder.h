@@ -1,5 +1,6 @@
 /* One producer, one writer. No disk I/O or waiting for SD on the capture path.
- * Video-only MPEG-TS: PAT PID 0, PMT 0x100, AVC/PCR 0x101. */
+ * MPEG-TS: PAT PID 0, PMT 0x100, AVC/PCR 0x101 and, when the microphone is
+ * available, 8 kHz mono G.711 A-law as private data (type 6) on PID 0x102. */
 #include <pthread.h>
 #include <dirent.h>
 #include <sys/statvfs.h>
@@ -10,11 +11,12 @@
 #define REC_SECONDS 300
 #endif
 #define REC_LIMIT (640u * 1024)
+#define REC_AUDIO_MAX 160	/* one TS packet: 20 ms at 8 kHz */
 struct rec_frame {
 	struct rec_frame *next;
 	size_t len;
 	double sof;
-	int key, split;
+	int key, split, audio;
 	uint8_t data[];
 };
 static struct rec_frame *rec_head, *rec_tail;
@@ -22,9 +24,10 @@ static size_t rec_used;
 static pthread_mutex_t rec_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t rec_ready = PTHREAD_COND_INITIALIZER;
 static int rec_enabled, rec_gap = 1;
+static int rec_audio;		/* list the audio stream in the PMT */
 static volatile sig_atomic_t rec_terminate;
 static int rec_stop;
-static unsigned rec_cc, rec_table;
+static unsigned rec_cc, rec_acc, rec_table;
 /* runtime control and status; written under rec_lock or by the writer only */
 static int rec_paused, rec_open;
 static unsigned rec_last_id, rec_errors, rec_dropped, rec_seconds = REC_SECONDS;
@@ -51,7 +54,11 @@ static int rec_ts(FILE *f, const struct rec_frame *a, double start)
 	static const uint8_t pat[] = {0,0xb0,13,0,1,0xc1,0,0,0,1,0xe1,0};
 	static const uint8_t pmt[] = {2,0xb0,18,0,1,0xc1,0,0,0xe1,1,0xf0,0,0x1b,0xe1,1,0xf0,0};
 	if (a->key) {
-		if (rec_psi(f, 0, pat, sizeof pat) || rec_psi(f, 256, pmt, sizeof pmt)) return -1;
+		static const uint8_t pmt_av[] = {2,0xb0,23,0,1,0xc1,0,0,0xe1,1,0xf0,0,
+			0x1b,0xe1,1,0xf0,0,0x06,0xe1,2,0xf0,0};
+		if (rec_psi(f, 0, pat, sizeof pat) ||
+		    rec_psi(f, 256, rec_audio ? pmt_av : pmt,
+			    rec_audio ? sizeof pmt_av : sizeof pmt)) return -1;
 		rec_table++;
 	}
 	uint64_t t = (uint64_t)((a->sof - start)*90000.0 + 0.5);
@@ -84,6 +91,27 @@ static int rec_ts(FILE *f, const struct rec_frame *a, double start)
 		off += n;
 	}
 	return 0;
+}
+
+/* one audio PES per TS packet, on the same 90 kHz timeline as the video */
+static int rec_ts_audio(FILE *f, const struct rec_frame *a, double start)
+{
+	if (a->sof < start) return 0;
+	uint64_t pts = (uint64_t)((a->sof - start)*90000.0 + 0.5) + 9000;
+	uint8_t p[188];
+	size_t n = a->len, pad = 184 - 14 - n;
+	p[0] = 0x47; p[1] = 0x41; p[2] = 2;
+	p[3] = (pad ? 0x30 : 0x10) | (rec_acc++ & 15);
+	if (pad) {
+		memset(p+4, 0xff, pad);
+		p[4] = pad-1;
+		if (pad > 1) p[5] = 0;
+	}
+	uint8_t pes[14] = {0,0,1,0xbd,0,n+8,0x80,0x80,5,0x21 | ((pts >> 29) & 14),
+		pts >> 22, (pts >> 14) | 1, pts >> 7, (pts << 1) | 1};
+	memcpy(p+4+pad, pes, sizeof pes);
+	memcpy(p+188-n, a->data, n);
+	return fwrite(p, 1, 188, f) == 188 ? 0 : -1;
 }
 
 /* Sequence numbers survive missing NTP and clock jumps. Never remove files
@@ -173,10 +201,10 @@ static void *rec_writer(void *unused)
 			if (!f) goto fail;
 			setvbuf(f, NULL, _IOFBF, 32768);
 			start = check = a->sof;
-			rec_cc = rec_table = 0;
+			rec_cc = rec_acc = rec_table = 0;
 			if (last == 1 || !(last % 288)) LOG("record: %s", path);
 		}
-		if (f && rec_ts(f, a, start)) goto fail;
+		if (f && (a->audio ? rec_ts_audio(f, a, start) : rec_ts(f, a, start))) goto fail;
 		if (f && a->sof-check >= 10) {
 			if (fflush(f) || fsync(fileno(f)) || rec_space(&last, last)) goto fail;
 			check = a->sof;
@@ -242,7 +270,7 @@ static void rec_push(const uint8_t *data, size_t len, int key, double sof)
 		rec_dropped++;
 		return;
 	}
-	a->next = NULL; a->sof = sof; a->key = key; a->split = rec_gap; a->len = len;
+	a->next = NULL; a->audio = 0; a->sof = sof; a->key = key; a->split = rec_gap; a->len = len;
 	rec_gap = 0;
 	memcpy(a->data, data, len);
 	rec_used += sizeof *a + len;
@@ -250,5 +278,26 @@ static void rec_push(const uint8_t *data, size_t len, int key, double sof)
 	else rec_head = a;
 	rec_tail = a;
 	pthread_cond_signal(&rec_ready);
+	pthread_mutex_unlock(&rec_lock);
+}
+
+/* Audio is best effort: it never starts, splits or interrupts a recording. */
+static __attribute__((unused)) void rec_push_audio(const uint8_t *data, size_t len, double t)
+{
+	if (!rec_enabled || rec_paused || rec_gap || !len || len > REC_AUDIO_MAX)
+		return;
+	pthread_mutex_lock(&rec_lock);
+	struct rec_frame *a = NULL;
+	if (sizeof *a + len <= REC_LIMIT - rec_used)
+		a = malloc(sizeof *a + len);
+	if (a) {
+		a->next = NULL; a->audio = 1; a->sof = t; a->key = a->split = 0; a->len = len;
+		memcpy(a->data, data, len);
+		rec_used += sizeof *a + len;
+		if (rec_tail) rec_tail->next = a;
+		else rec_head = a;
+		rec_tail = a;
+		pthread_cond_signal(&rec_ready);
+	}
 	pthread_mutex_unlock(&rec_lock);
 }
