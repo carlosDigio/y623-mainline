@@ -11,6 +11,7 @@ WireGuard only, and never forward the port.
 |---|---|
 | `GET /api/status` | health, network, WireGuard, video, detector, SD card |
 | `GET /api/config`, `POST /api/config` | runtime settings (form encoded) |
+| `GET /api/phones` | known phones and seconds since each was heard (-1: never) |
 | `GET /api/recordings?offset=0&limit=50` | segments, newest first |
 | `GET /api/recordings/R0000001.TS` | download one segment |
 | `POST /api/video/restart`, `POST /api/reboot` | restart the streamer or the camera |
@@ -30,10 +31,25 @@ WireGuard only, and never forward the port.
 | `quality` | `high`, `medium`, `low` (encoder QP 30/34/38; restarts video) |
 | `threshold`, `interval_ms`, `frames_on`, `hold_s` | 20..95 (45), 250..2000 (250), 1..10 (2), 1..120 (10) |
 | `hook` | empty, or an `http://` URL fetched with `state=1` / `state=0` |
+| `phones` | empty, or up to 10 MAC or IPv4 addresses, comma separated |
 
 Settings persist on the recording partition (`Y623-SETTINGS.TXT`), only when
 the card is armed with `ENABLE.REC`. Without it they last until the next
 reboot, so privacy mode is **not** restored after a power cut.
+
+## Known phones
+
+The camera tells whether the phones in `phones` are on its own Wi-Fi; the
+client decides what to do with that (Home Assistant skips the alert). A phone
+counts as heard when an ARP frame from it arrives, so entries that linger in
+the neighbour table are never taken for a phone that is there. `GET
+/api/phones` returns at once and keeps looking for 10 s: poll it while waiting.
+
+- A MAC is better than an IP. On iOS set the private Wi-Fi address of that
+  network to *Fixed*.
+- Only the /24 around the camera is searched, and the router must let Wi-Fi
+  clients see each other (no client isolation).
+- Addresses can be copied: this avoids false alarms, it is not authentication.
 
 ## Limits
 

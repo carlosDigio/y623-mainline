@@ -65,6 +65,20 @@ req $base/config | json 'd["mic"]==1 and d["threshold"]==60 and d["hook"]==""'
 req --data-urlencode 'hook=http://192.168.1.2:8123/api/webhook/abc' $base/config >/dev/null
 grep -qx 'on_url=http://192.168.1.2:8123/api/webhook/abc?state=1' $r/tmp/y623/persond.ctl || fail hook
 
+# known phones: by MAC (any address) or by IP
+req $base/status | json 'd["phones"]==[] and d["config"]["phones"]==""'
+req --data-urlencode 'phones=A2:11:22:33:44:55,192.168.0.30' $base/config >/dev/null
+req $base/phones | json '[p["age"] for p in d["phones"]]==[-1,-1]'
+printf '192.168.0.21 a2:11:22:33:44:55\n192.168.0.31 a2:00:00:00:00:01\n' > $r/tmp/arp.test
+req $base/phones >/dev/null; sleep 2
+req $base/phones | json 'd["phones"][0]["ip"]=="192.168.0.21" and 0<=d["phones"][0]["age"]<=2 and d["phones"][1]["age"]==-1'
+: > $r/tmp/arp.test; sleep 3
+req $base/status | json 'd["phones"][0]["age"]>=2'
+for bad in 'phones=a2:11:22:33:44' 'phones=1.2.3.4,' 'phones=,1.2.3.4' 'phones=1.2.3.400' 'phones="' \
+    'phones=01:11:22:33:44:55' 'phones=1.1.1.1,1.1.1.2,1.1.1.3,1.1.1.4,1.1.1.5,1.1.1.6,1.1.1.7,1.1.1.8,1.1.1.9,1.1.2.1,1.1.2.2'; do
+    [ "$(req -o /dev/null -w '%{http_code}' -d "$bad" $base/config)" = 400 ] || fail "accepted $bad"
+done
+
 req -d privacy=1 $base/config >/dev/null
 [ -f $r/tmp/y623/privacy ] && grep -qx enabled=0 $r/tmp/y623/persond.ctl || fail "privacy on"
 rm $r/proc/100/comm
@@ -77,5 +91,5 @@ req $base/status | json 'd["health"]=="error" and "video_down" in d["problems"]'
 kill $pid; wait $pid 2>/dev/null || true
 Y623_ROOT=$r Y623_PORT=$port "$tmp/y623d" & pid=$!
 sleep 1
-req $base/config | json 'd["threshold"]==60 and d["rec_mode"]=="event" and d["quality"]=="low"'
+req $base/config | json 'd["threshold"]==60 and d["rec_mode"]=="event" and d["quality"]=="low" and d["phones"]=="A2:11:22:33:44:55,192.168.0.30"'
 echo "OK: y623d"
