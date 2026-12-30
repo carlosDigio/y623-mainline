@@ -326,6 +326,7 @@ int main(int argc, char **argv)
 		classes[c].since = time(NULL);
 	double sum_ms = 0, t_stat = now_ms();
 	unsigned frames = 0, nstat = 0;
+	int npu_fails = 0;
 	size_t fsz = sizeof(struct detframe) + 320 * 192 * 3;
 	static uint8_t copy[sizeof(struct detframe) + 320 * 192 * 3];
 
@@ -387,9 +388,13 @@ int main(int argc, char **argv)
 		double t0 = now_ms();
 		load_input(f);
 		if (net_run(NULL, NULL)) {
-			logmsg("NPU run failed");
-			return 2;
+			/* every task starts from reset: a single failure is not fatal */
+			logmsg("NPU run failed (%d in a row)", ++npu_fails);
+			if (npu_fails >= 3)
+				return 2;
+			continue;
 		}
+		npu_fails = 0;
 		decode(f);
 		double ms = now_ms() - t0, now = t0 / 1000;
 		frames++;

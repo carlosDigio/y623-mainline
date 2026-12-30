@@ -10,6 +10,11 @@ PERSOND=0
 PERSOND_ARGS=""
 [ -f /etc/camera.conf ] && . /etc/camera.conf
 
+# The Wi-Fi driver logs every ARP frame as a warning, and writing those lines to
+# the 115200 baud console stops the board (2 s for a network search). Errors
+# still reach the console and pstore; dmesg keeps everything.
+echo 4 > /proc/sys/kernel/printk
+
 # Let the Wi-Fi driver (2 MiB module) load first: loading both stacks at once
 # ran the 64 MiB board out of memory during boot.
 i=0

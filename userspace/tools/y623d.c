@@ -39,7 +39,7 @@
 #include <sys/ioctl.h>
 #endif
 
-#define FW_VERSION "5.9"
+#define FW_VERSION "5.9.1"
 #define GPIO_LED 237
 #define GPIO_IR_LED 232
 
@@ -186,6 +186,10 @@ static void load_settings(void)
 #define MAX_PHONES 10
 #define LOOK_S 10	/* a request to /api/phones keeps us looking this long */
 #define PROBE_S 30	/* background check of the phones whose IP is known */
+/* Whole-network searches are paced: a burst of requests stalls the board (the
+ * Wi-Fi driver logs every ARP frame). 4 every 50 ms cover a /24 in 3.2 s. */
+#define SWEEP_BATCH 4
+#define SWEEP_AGAIN_S 8	/* between searches while looking for a phone */
 #define SWEEP_S 300	/* background search for a phone whose IP is not known */
 struct phone { char text[18]; int by_mac; unsigned char mac[6]; uint32_t ip; long seen; };
 static struct phone ph[MAX_PHONES];
@@ -401,13 +405,13 @@ static int phones_tick(void)
 				}
 	}
 	/* a phone listed by MAC may have a new address: ask the whole /24 */
-	if (sweep > 255 && ((looking && missing && now - last_sweep >= 4) ||
+	if (sweep > 255 && ((looking && missing && now - last_sweep >= SWEEP_AGAIN_S) ||
 			    (unknown && now - last_sweep >= SWEEP_S))) {
 		last_sweep = now;
 		if (!arp_open())
 			sweep = 1;
 	}
-	for (int i = 0; i < 32 && sweep < 255; i++, sweep++) {
+	for (int i = 0; i < SWEEP_BATCH && sweep < 255; i++, sweep++) {
 		uint32_t ip = htonl((ntohl(my_ip) & 0xffffff00u) | (unsigned)sweep);
 		if (ip != my_ip && on_link(ip))
 			arp_ask(ip);

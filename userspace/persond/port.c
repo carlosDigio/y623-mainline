@@ -144,6 +144,9 @@ int nrt_run(struct nrt_task *t, unsigned timeout_ms, uint32_t *elapsed_us)
 		/* interrupt line not wired yet: poll the GLB status */
 		while (!regs[GLB_S_INTR_STATUS / 4]) {
 			if (dla_get_time_us() - t0 > (int64_t)timeout_ms * 1000) {
+				/* done while this process was not running? */
+				if (regs[GLB_S_INTR_STATUS / 4])
+					break;
 				fprintf(stderr, "nrt: timeout, GLB status 0, task incomplete\n");
 				ret = -ETIMEDOUT;
 				goto out;
