@@ -41,7 +41,7 @@ rec {
   persond = ours "persond" ''
     cd userspace/persond
     cp -r ${sources.nvdlaFirmware} fw; chmod -R u+w fw   # relative paths: no store paths in the binary
-    ${CC} -O2 -static -s -DDLA_2_CONFIG -include compat.h -I${kernel}/include -Ifw/include -Ifw \
+    ${CC} -O2 -static -s -pthread -DDLA_2_CONFIG -include compat.h -I${kernel}/include -Ifw/include -Ifw \
       -o persond persond.c netcore.c nn.c port.c $(ls fw/*.c) -lm
     install -D persond $out/bin/persond
     install -D -m644 fw/LICENSE $out/share/licenses/nvdla-LICENSE

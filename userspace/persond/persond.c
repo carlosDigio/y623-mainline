@@ -7,15 +7,13 @@
 //                       <class>=0|1, <class>_since, <class>_count, <class>_score,
 //                       <class>_boxes (x0,y0,x1,y1@score, 0..1 of the picture)
 //   -u/-U URL           plain-HTTP GET when a person appears / is gone (e.g. the
-//                       homebridge-camera-ffmpeg motion endpoint)
+//                       homebridge-camera-ffmpeg motion endpoint); retried, see hook.h
 //
 //   persond [-m prog.nnp] [-f detframe] [-i interval_ms] [-t score]
 //           [-n frames_on] [-H hold_s] [-u on_url] [-U off_url] [-v]
 #include <errno.h>
 #include <fcntl.h>
 #include <math.h>
-#include <netdb.h>
-#include <poll.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -23,11 +21,11 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
-#include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 #include "netcore.h"
+#include "hook.h"
 
 #define STATE_PATH	"/tmp/person.state"
 #define NHEAD		3
@@ -191,57 +189,6 @@ static void load_input(const struct detframe *fr)
 	}
 }
 
-/* ------------------------------------------------------------------ HTTP */
-
-/* GET http://host[:port]/path, 2 s timeouts; returns the HTTP status or -1 */
-static int http_get(const char *url)
-{
-	char host[128], port[8] = "80", path[512] = "/";
-	const char *p = url;
-	if (strncmp(p, "http://", 7))
-		return -1;
-	p += 7;
-	size_t hl = strcspn(p, ":/");
-	if (hl == 0 || hl >= sizeof(host))
-		return -1;
-	memcpy(host, p, hl); host[hl] = 0; p += hl;
-	if (*p == ':') {
-		size_t pl = strcspn(++p, "/");
-		if (pl == 0 || pl >= sizeof(port))
-			return -1;
-		memcpy(port, p, pl); port[pl] = 0; p += pl;
-	}
-	if (*p)
-		snprintf(path, sizeof(path), "%s", p);
-
-	struct addrinfo hints = { .ai_family = AF_INET, .ai_socktype = SOCK_STREAM }, *ai;
-	if (getaddrinfo(host, port, &hints, &ai))
-		return -1;
-	int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0), status = -1;
-	if (fd < 0) { freeaddrinfo(ai); return -1; }
-	if (connect(fd, ai->ai_addr, ai->ai_addrlen) && errno != EINPROGRESS)
-		goto out;
-	struct pollfd pf = { .fd = fd, .events = POLLOUT };
-	int err = 0; socklen_t el = sizeof(err);
-	if (poll(&pf, 1, 2000) != 1 || getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &el) || err)
-		goto out;
-	char req[768];
-	int n = snprintf(req, sizeof(req), "GET %s HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n", path, host);
-	if (write(fd, req, n) != n)
-		goto out;
-	char resp[64];
-	pf.events = POLLIN;
-	if (poll(&pf, 1, 2000) == 1 && (n = read(fd, resp, sizeof(resp) - 1)) > 12) {
-		resp[n] = 0;
-		if (!strncmp(resp, "HTTP/1.", 7))
-			status = atoi(resp + 9);
-	}
-out:
-	close(fd);
-	freeaddrinfo(ai);
-	return status;
-}
-
 /* ----------------------------------------------------------------- state */
 
 /*
@@ -347,6 +294,10 @@ int main(int argc, char **argv)
 	signal(SIGPIPE, SIG_IGN);
 	setpriority(PRIO_PROCESS, 0, 10);	/* the stream comes first */
 
+	if (hook_start()) {
+		logmsg("cannot start the hook thread");
+		return 1;
+	}
 	if (net_load(prog, -1))
 		return 1;
 	if (hd[12] != NHEAD || hd[10] != 320 || hd[11] != 192) {
@@ -390,8 +341,7 @@ int main(int argc, char **argv)
 				if (C->present) {
 					C->present = 0;
 					C->since = time(NULL);
-					if (C->off_url)
-						http_get(C->off_url);
+					hook_send(0, C->off_url);
 				}
 			}
 			write_state(0, frames);
@@ -454,13 +404,11 @@ int main(int argc, char **argv)
 				C->present = 1; C->since = person_last = time(NULL);
 				logmsg("%s: yes (%d, best %.2f at %.2f,%.2f-%.2f,%.2f)", C->name, C->nd, C->dets[0].score,
 				       C->dets[0].x0, C->dets[0].y0, C->dets[0].x1, C->dets[0].y1);
-				if (C->on_url)
-					logmsg("%s on hook: HTTP %d", C->name, http_get(C->on_url));
+				hook_send(1, C->on_url);
 			} else if (C->present && now - C->last_seen >= hold) {
 				C->present = 0; C->since = time(NULL);
 				logmsg("%s: no", C->name);
-				if (C->off_url)
-					logmsg("%s off hook: HTTP %d", C->name, http_get(C->off_url));
+				hook_send(0, C->off_url);
 			}
 		}
 		write_state(ms, frames);

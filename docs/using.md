@@ -33,7 +33,8 @@ detections as PullPoint events:
 
 persond runs YOLOv5n on the NPU every 250 ms on the sub-stream. Results are in
 `/tmp/person.state`. On each change persond fetches plain-HTTP URLs:
-`-u`/`-U` when a person appears or leaves. Example for
+`-u`/`-U` when a person appears or leaves. A failed request is repeated for up
+to five minutes (`tools/test-hook.sh`). Example for
 homebridge-camera-ffmpeg with its HTTP motion server (`porthttp`) enabled:
 
     PERSOND_ARGS="-i 250 -t 0.45 -n 2 -H 10 \

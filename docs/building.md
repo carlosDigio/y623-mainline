@@ -55,7 +55,7 @@ It boots immediately, without reading the UART (RX floats on this board).
     # onvifd
     $Z -Os -Wall -Wno-format-truncation -o onvifd userspace/onvifd/onvifd.c
     # persond (NVDLA firmware from nvdla/sw: kmd/firmware -> fw/, kmd/include -> fw/include)
-    $Z -O2 -DDLA_2_CONFIG -include userspace/persond/compat.h $U -Ifw/include -Ifw \
+    $Z -O2 -pthread -DDLA_2_CONFIG -include userspace/persond/compat.h $U -Ifw/include -Ifw \
        -o persond userspace/persond/{persond,netcore,nn,port}.c fw/*.c -lm
     # small tools
     for t in gpioset sdctl wdog ledblink modload y623d; do $Z -Os -o $t userspace/tools/$t.c; done

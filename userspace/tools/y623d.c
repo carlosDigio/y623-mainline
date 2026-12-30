@@ -39,7 +39,7 @@
 #include <sys/ioctl.h>
 #endif
 
-#define FW_VERSION "5.5"
+#define FW_VERSION "5.9"
 #define GPIO_LED 237
 #define GPIO_IR_LED 232
 
