@@ -1388,7 +1388,19 @@ static int dewarp_open(unsigned w, unsigned h)
 
 	if (dewarp_tables(w, h, &mesh, &bbox, &tiles))
 		return -1;
-	dew_fd = open("/dev/eise", O_RDWR | O_NONBLOCK);
+	/*
+	 * camera-up keeps the device open (descriptor in Y623_EISE_FD), so the
+	 * 1 MiB contiguous table buffer taken at boot survives our restarts.
+	 */
+	const char *held = getenv("Y623_EISE_FD");
+	dew_fd = held ? dup(atoi(held)) : open("/dev/eise", O_RDWR | O_NONBLOCK);
+	if (dew_fd >= 0 && held) {
+		/* collect a job left behind by a killed camrtsp */
+		struct eise_result old;
+		fcntl(dew_fd, F_SETFL, 0);
+		xioctl(dew_fd, EISE_IOC_WAIT, &old);
+		fcntl(dew_fd, F_SETFL, O_NONBLOCK);
+	}
 	if (dew_fd < 0) {
 		LOG("dewarp: /dev/eise: %s", strerror(errno));
 		free(mesh);
@@ -1804,12 +1816,12 @@ int main(int argc, char **argv)
 	tzset();
 	char encpath[32] = "", *cam = "/dev/video0";
 	unsigned qp = 30, gop = 60, coded_kib = 512, port = 554;
-	int opt, want_audio = 1;
+	int opt, want_audio = 1, tables_only = 0;
 	double t0 = mono();
 
 	signal(SIGPIPE, SIG_IGN);
 	srand((unsigned)time(NULL) ^ getpid());
-	while ((opt = getopt(argc, argv, "c:e:s:S:f:q:g:p:b:a:F:G:M:N:D:n:d:L:WAr:m:E:P:v")) != -1) {
+	while ((opt = getopt(argc, argv, "c:e:s:S:f:q:g:p:b:a:F:G:M:N:D:n:d:L:TWAr:m:E:P:v")) != -1) {
 		switch (opt) {
 		case 'c': cam = optarg; break;
 		case 'e': snprintf(encpath, sizeof(encpath), "%s", optarg); break;
@@ -1832,6 +1844,7 @@ int main(int argc, char **argv)
 		case 'n': dn_l_night = atof(optarg); break;
 		case 'd': dn_l_day = atof(optarg); break;
 		case 'W': awb_on = 0; break;
+		case 'T': tables_only = 1; break;
 		case 'L':
 			dew_on = 1;
 			if (optarg[0] == 'f')
@@ -1858,11 +1871,14 @@ int main(int argc, char **argv)
 				"        [-N night_thr -D day_thr (light sensor raw, instead of -n/-d)] [-W (no AWB)]\n"
 				"        [-L f<focal_px>[,zoom] | -L k1[,k2[,zoom]] (EISE lens correction: fisheye\n"
 				"         model, e.g. f1100,0.95, or radial polynomial, e.g. -0.15)]\n"
+				"        [-T (only load the -L tables into Y623_EISE_FD and exit)]\n"
 				"        [-A (no audio)] [-E l16|pcmu|pcma] [-r audio_rate] [-m mic_gain 0..31]\n"
 				"        [-P ms (detector frames from the sub-stream to " DET_PATH ")] [-v]\n");
 			return 1;
 		}
 	}
+	if (tables_only)
+		return dewarp_open(W, H) ? 1 : 0;
 	for (int i = 0; i < MAXCLIENTS; i++)
 		client_init(&clients[i]);
 	if (audio_pt != 97)

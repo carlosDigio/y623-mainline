@@ -28,6 +28,16 @@ for m in v4l2-cci gc3003 sun8i_v831_vin cedrus-enc industrialio-adc sun20i-gpadc
 done
 log "drivers loaded"
 
+# The lens correction tables need 1 MiB of contiguous memory, which only exists
+# right after a boot. Take it now and keep the device open, so that the setting
+# can be changed at any time (camrtsp inherits the descriptor).
+unset Y623_EISE_FD
+if [ -c /dev/eise ] && ( : 9<>/dev/eise ) 2>/dev/null; then
+    exec 9<>/dev/eise
+    export Y623_EISE_FD=9
+    /bin/camrtsp $CAMRTSP_ARGS -L f1100,0.95 -T || log "lens correction tables failed"
+fi
+
 # The Wi-Fi module file is only needed until it is loaded; it costs 1.4 MiB
 # of RAM in the initramfs.
 ( i=0; while [ $i -lt 60 ] && ! $B grep -q '^8189fs ' /proc/modules; do
@@ -97,12 +107,6 @@ while :; do
     # privacy mode: no capture, no encoder, no microphone
     while [ -f /tmp/y623/privacy ]; do $B sleep 1; done
     EXTRA="$($B cat /tmp/y623/camrtsp.args 2>/dev/null)"
-    # The lens correction tables need 1 MiB of contiguous memory: free after a
-    # boot, not when the setting is changed later.
-    case "$EXTRA" in *-L*)
-        echo 3 > /proc/sys/vm/drop_caches
-        echo 1 > /proc/sys/vm/compact_memory ;;
-    esac
     log "starting camrtsp $CAMRTSP_ARGS $EXTRA"
     # never let the OOM killer pick the streamer (Wi-Fi bring-up spikes)
     ( echo -900 > /proc/self/oom_score_adj; exec /bin/camrtsp $CAMRTSP_ARGS $EXTRA ) > /tmp/camrtsp.log 2>&1
