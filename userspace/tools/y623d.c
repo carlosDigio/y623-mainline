@@ -39,7 +39,9 @@
 #include <sys/ioctl.h>
 #endif
 
-#define FW_VERSION "5.9.1"
+#define FW_VERSION "5.9.2"
+/* camrtsp -L for this lens (see camera.conf); needs about 7 MB of RAM */
+#define LENS "f1100,0.95"
 #define GPIO_LED 237
 #define GPIO_IR_LED 232
 
@@ -71,6 +73,7 @@ static struct setting S[] = {
 	{ "segment_s", T_INT, 60, 900, "300" },
 	{ "fps", T_INT, 5, 30, "30" },
 	{ "quality", T_ENUM, 0, 0, "high", "high|medium|low" },
+	{ "lens_correction", T_BOOL, 0, 1, "0" },
 	{ "threshold", T_INT, 20, 95, "45" },
 	{ "interval_ms", T_INT, 250, 2000, "250" },
 	{ "frames_on", T_INT, 1, 10, "2" },
@@ -531,7 +534,7 @@ static void apply(void)
 	/* encoder settings camera-up appends to the camrtsp command line */
 	char args[32], old[32] = "";
 	int qp = !strcmp(q, "low") ? 38 : !strcmp(q, "medium") ? 34 : 30;
-	snprintf(args, sizeof(args), "-q %d", qp);
+	snprintf(args, sizeof(args), "-q %d%s", qp, on("lens_correction") ? " -L " LENS : "");
 	FILE *f = fopen(path("/tmp/y623/camrtsp.args"), "r");
 	if (f) {
 		if (fgets(old, sizeof(old), f))

@@ -55,6 +55,12 @@ grep -qx mode=night $r/tmp/camrtsp.ctl || fail "night mode"
 grep -qx threshold=60 $r/tmp/y623/persond.ctl || fail "persond threshold"
 req -d 'quality=low' $base/config >/dev/null
 grep -qx -- '-q 38' $r/tmp/y623/camrtsp.args || fail "quality"
+req $base/config | json 'd["lens_correction"]==0'
+req -d 'lens_correction=1' $base/config >/dev/null
+grep -qx -- '-q 38 -L f1100,0.95' $r/tmp/y623/camrtsp.args || fail "lens correction on"
+req -d 'lens_correction=0' $base/config >/dev/null
+grep -qx -- '-q 38' $r/tmp/y623/camrtsp.args || fail "lens correction off"
+req -d 'lens_correction=1' $base/config >/dev/null
 
 # one bad value rejects the whole request
 for bad in 'threshold=5' 'mic=0&fps=999' 'night=noon' 'hook=http://a/"b' 'hook=ftp://x' 'shell=reboot' 'quality=hig'; do
@@ -91,5 +97,5 @@ req $base/status | json 'd["health"]=="error" and "video_down" in d["problems"]'
 kill $pid; wait $pid 2>/dev/null || true
 Y623_ROOT=$r Y623_PORT=$port "$tmp/y623d" & pid=$!
 sleep 1
-req $base/config | json 'd["threshold"]==60 and d["rec_mode"]=="event" and d["quality"]=="low" and d["phones"]=="A2:11:22:33:44:55,192.168.0.30"'
+req $base/config | json 'd["threshold"]==60 and d["rec_mode"]=="event" and d["quality"]=="low" and d["lens_correction"]==1 and d["phones"]=="A2:11:22:33:44:55,192.168.0.30"'
 echo "OK: y623d"

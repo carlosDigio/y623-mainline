@@ -1941,7 +1941,19 @@ int main(int argc, char **argv)
 	unsigned ncam_all = NCAM + (dew_on ? NDEW : 0);
 	struct v4l2_requestbuffers rb = { .count = ncam_all, .type = V4L2_BUF_TYPE_VIDEO_CAPTURE,
 					  .memory = V4L2_MEMORY_MMAP };
-	if (xioctl(cfd, VIDIOC_REQBUFS, &rb) || rb.count != ncam_all) DIE("cam REQBUFS");
+	int got = xioctl(cfd, VIDIOC_REQBUFS, &rb);
+	if (dew_on && (got || rb.count != ncam_all)) {
+		/* not enough memory for the extra buffers: video matters more */
+		LOG("dewarp: off, no memory for its buffers");
+		dew_on = 0;
+		close(dew_fd);
+		dew_fd = -1;
+		rb.count = 0;
+		xioctl(cfd, VIDIOC_REQBUFS, &rb);
+		rb.count = ncam_all = NCAM;
+		got = xioctl(cfd, VIDIOC_REQBUFS, &rb);
+	}
+	if (got || rb.count != ncam_all) DIE("cam REQBUFS");
 	int dmafd[NCAM + NDEW];
 	for (unsigned i = 0; i < ncam_all; i++) {
 		struct v4l2_exportbuffer e = { .type = V4L2_BUF_TYPE_VIDEO_CAPTURE, .index = i,
