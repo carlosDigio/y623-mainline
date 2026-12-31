@@ -54,9 +54,9 @@ abras el puerto en el router. Ver [docs/management-api.md](docs/management-api.m
 Una integración propia, basada en esta API, ofrece la cámara, sensores,
 interruptores, modos (privacidad, normal, vigilancia y silenciosa), avisos de
 persona con foto, teléfonos conocidos y las grabaciones en el navegador de
-medios. Está en un repositorio aparte que **todavía no es público**. Mientras
-tanto, la API está documentada y el vídeo RTSP funciona con las integraciones de
-cámara estándar de Home Assistant.
+medios. Está en un repositorio aparte:
+[ha-y623](https://github.com/carlosDigio/ha-y623). Sin ella, el vídeo RTSP
+funciona con las integraciones de cámara estándar de Home Assistant.
 
 ### Teléfonos conocidos
 

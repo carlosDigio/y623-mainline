@@ -53,7 +53,7 @@ See [docs/management-api.md](docs/management-api.md).
 A custom integration built on this API provides the camera, sensors, switches,
 modes (privacy, normal, surveillance, silent), person alerts with a picture,
 known phones and the recordings in the media browser. It lives in a separate
-repository that is **not public yet**. Meanwhile the API is documented, and the
+repository: [ha-y623](https://github.com/carlosDigio/ha-y623). Without it, the
 RTSP stream works with the standard Home Assistant camera integrations.
 
 ### Known phones
