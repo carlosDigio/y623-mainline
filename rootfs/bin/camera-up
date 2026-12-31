@@ -97,6 +97,12 @@ while :; do
     # privacy mode: no capture, no encoder, no microphone
     while [ -f /tmp/y623/privacy ]; do $B sleep 1; done
     EXTRA="$($B cat /tmp/y623/camrtsp.args 2>/dev/null)"
+    # The lens correction tables need 1 MiB of contiguous memory: free after a
+    # boot, not when the setting is changed later.
+    case "$EXTRA" in *-L*)
+        echo 3 > /proc/sys/vm/drop_caches
+        echo 1 > /proc/sys/vm/compact_memory ;;
+    esac
     log "starting camrtsp $CAMRTSP_ARGS $EXTRA"
     # never let the OOM killer pick the streamer (Wi-Fi bring-up spikes)
     ( echo -900 > /proc/self/oom_score_adj; exec /bin/camrtsp $CAMRTSP_ARGS $EXTRA ) > /tmp/camrtsp.log 2>&1

@@ -39,7 +39,7 @@
 #include <sys/ioctl.h>
 #endif
 
-#define FW_VERSION "5.9.2"
+#define FW_VERSION "5.9.3"
 /* camrtsp -L for this lens (see camera.conf); needs about 7 MB of RAM */
 #define LENS "f1100,0.95"
 #define GPIO_LED 237
