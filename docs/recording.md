@@ -1,6 +1,6 @@
 # Optional local recording
 
-This experimental build keeps both RTSP encoders. The detector consumes the
+Recording keeps both RTSP encoders running. The detector consumes the
 second VIN channel **before** H.264 compression. Do not use `-S 0` with persond:
 it disables that channel as well. Clients need not subscribe to either stream
 for the recorder to work.
@@ -22,9 +22,10 @@ the lowest numbered old segment first. File numbers, not wall time, determine
 order so an unsynchronised clock cannot reorder captures. Back up wanted
 clips before they rotate. Video is not encrypted at rest.
 
-The main encoder supplies Annex B H.264 to a video-only MPEG-TS writer.
-Live RTSP audio is unchanged. Segments roll at the next keyframe after
-300 seconds or 1 GiB; interrupted segments may be shorter. Periodic fsync
+The main encoder supplies Annex B H.264 to an MPEG-TS writer. The microphone
+is recorded too, as 8 kHz mono G.711 A-law in a private stream (PID 0x102) that
+ordinary players ignore. Live RTSP audio is unchanged. Segments roll at the next
+keyframe after `segment_s` (300 seconds by default) or 1 GiB; interrupted segments may be shorter. Periodic fsync
 limits but does not eliminate FAT damage on power loss. Use an orderly
 poweroff before removing the card. The boot LED alone does not indicate
 that the recording volume is safe to remove.

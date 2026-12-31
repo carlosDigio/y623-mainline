@@ -10,6 +10,10 @@ persond running.
   full sensor), plus an L16 16 kHz audio track (`-E pcmu|pcma` for G.711).
 - `rtsp://<camera>/sub`: 640x360, uncorrected full view.
 
+The main stream carries the date and time, burned in before encoding. The time
+zone is Spain (peninsula) unless `TZ` is set for camrtsp; there is no option to
+turn the text off.
+
 Lowest latency with mpv. The decisive settings are a non-zero audio buffer and
 not pacing video to audio:
 

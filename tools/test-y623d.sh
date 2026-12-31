@@ -17,7 +17,7 @@ echo "1000.0 900.0" > $r/proc/uptime
 printf 'MemTotal: 52000 kB\nMemAvailable: 9000 kB\n' > $r/proc/meminfo
 echo "cpu  10 0 10 80 0 0 0 0" > $r/proc/stat
 printf 'h\nh\n wlan0: 0000   60.  -55.  -256 0 0 0 0 0 0\n' > $r/proc/net/wireless
-printf '#!/bin/sh\nprintf "priv\\tpub\\t51820\\toff\\npeer\\t(none)\\t1.2.3.4:5\\t10.5.5.1/32\\t%%s\\t111\\t222\\t25\\n" $(date +%%s)\n' > $r/bin/wg
+printf '#!/bin/sh\nprintf "priv\\tpub\\t51820\\toff\\npeer\\t(none)\\t1.2.3.4:5\\t10.13.13.1/32\\t%%s\\t111\\t222\\t25\\n" $(date +%%s)\n' > $r/bin/wg
 chmod +x $r/bin/wg
 touch $r/dev/mmcblk0p2 $r/record/Y623/R0000001.TS $r/record/Y623/OTHER.TS
 printf 'segment-two' > $r/record/Y623/R0000002.TS

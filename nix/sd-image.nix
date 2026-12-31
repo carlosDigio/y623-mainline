@@ -6,7 +6,8 @@
 #
 # SECRETS_DIR: wpa_supplicant.conf, authorized_keys and
 # dropbear_ed25519_host_key (generated there on first use if missing);
-# optional wg0.conf (WireGuard tunnel, see rootfs/etc/wg0.conf.example).
+# optional wg0.conf (WireGuard tunnel, see rootfs/etc/wg0.conf.example) and
+# y623d.token (key of the management API, see docs/management-api.md).
 { pkgs, kernel, initramfs, model, uboot }:
 pkgs.writeShellApplication {
   name = "y623-sd-image";
@@ -36,6 +37,9 @@ pkgs.writeShellApplication {
     install -m600 "$sec/authorized_keys" "$tmp/root/root/.ssh/authorized_keys"
     if [ -f "$sec/wg0.conf" ]; then
       install -D -m600 "$sec/wg0.conf" "$tmp/root/etc/wireguard/wg0.conf"
+    fi
+    if [ -f "$sec/y623d.token" ]; then
+      install -m600 "$sec/y623d.token" "$tmp/root/etc/y623d.token"
     fi
     (cd "$tmp/root" && find . | LC_ALL=C sort | cpio -o -H newc --owner 0:0 --quiet) | gzip -9n > "$tmp/initramfs.cpio.gz"
 

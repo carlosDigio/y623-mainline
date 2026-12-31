@@ -3,8 +3,9 @@
 `y623d` lets Home Assistant read the camera state and change its settings. It
 listens on TCP 8623 (LAN and WireGuard), speaks plain HTTP and requires
 `Authorization: Bearer <token>`; the token (32+ characters) is read from
-`/etc/y623d.token`, and without it the API stays off. Keep the token out of
-this repository. There is no TLS: use it on the home network or inside
+`/etc/y623d.token`, and without it the API stays off. The card builder copies
+it from `secrets/y623d.token` (create it with `openssl rand -hex 32`). Keep the
+token out of this repository. There is no TLS: use it on the home network or inside
 WireGuard only, and never forward the port.
 
 | Request | Result |
@@ -24,6 +25,8 @@ WireGuard only, and never forward the port.
 | `surveillance` | 0/1 (1): person detector; off stops NPU inference |
 | `notify` | 0/1 (1): stored for the client; the camera still reports events |
 | `recording`, `mic`, `led` | 0/1 (1); `mic=0` sends silence |
+| `mic_gain` | 0..31 (codec default) |
+| `lens_correction` | 0/1 (0): hardware fisheye correction; uses about 6 MB more RAM and restarts video |
 | `night` | `auto`, `day`, `night` |
 | `rec_mode` | `continuous`, `event` (only while a person is detected) |
 | `segment_s` | 60..900 (300) |

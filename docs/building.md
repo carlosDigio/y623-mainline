@@ -88,6 +88,7 @@ interface. Treat the result like the password. The Nix image tool does this auto
 
     # rootfs/ + binaries in bin/ + modules in lib/modules/ + secrets:
     #   etc/wpa_supplicant.conf, etc/dropbear/dropbear_ed25519_host_key, root/.ssh/authorized_keys
+    #   optional: etc/wireguard/wg0.conf, etc/y623d.token
     # + busybox applet links
     (cd initramfs && find . | LC_ALL=C sort | cpio -o -H newc --owner 0:0) | gzip -9n > initramfs.cpio.gz
     mkimage -A arm -O linux -T ramdisk -C gzip -a 0x43000000 -e 0x43000000 -n initramfs \

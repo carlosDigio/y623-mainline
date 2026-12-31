@@ -3,6 +3,7 @@
 *.key
 wpa_supplicant.conf
 wg0.conf
+y623d.token
 authorized_keys
 # build output
 /out/
